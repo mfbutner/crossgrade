@@ -1,0 +1,20 @@
+# Line endings are LF everywhere -- in the repository and in the working tree.
+# This overrides core.autocrlf, which was rewriting checkouts to CRLF and would
+# eventually produce whole-file phantom diffs on a Windows or WSL checkout.
+* text=auto eol=lf
+
+# Called out explicitly because these are executed by Linux inside the
+# autograder image, and none of them carry an extension that makes the rule
+# above obviously apply. A CRLF terminator on a shebang line makes the kernel
+# look for an interpreter literally named "sh\r", which fails at container
+# start with an error that does not mention line endings.
+run_autograder  text eol=lf
+run_gradescope  text eol=lf
+*.sh            text eol=lf
+Dockerfile      text eol=lf
+
+# Binary: never converted, never diffed as text.
+*.zip   binary
+*.png   binary
+*.pdf   binary
+*.ico   binary
