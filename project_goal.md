@@ -9,6 +9,8 @@ I want to create a grading harness that can work on both the Prairie Learn and G
 - Ideally the tests written using the harness would be agnostic of the platform they are running on with little to no configuration within the tests themselves
 
 
+
+
 ## Platform AutoGrader Requirements and Specifications
 
 - Prairie Learn: https://docs.prairielearn.com/externalGrading/
@@ -16,7 +18,5 @@ I want to create a grading harness that can work on both the Prairie Learn and G
   - Basic Specification: https://gradescope-autograders.readthedocs.io/en/latest/specs/
   - Manual Docker Configuration (which I do want to use): https://gradescope-autograders.readthedocs.io/en/latest/manual_docker/
 
-  
 
-
-
+ 
