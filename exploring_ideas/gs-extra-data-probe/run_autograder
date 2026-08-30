@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Gradescope autograder entry point.
+#
+# Per the spec, when this runs the working directory is /autograder, the zip's
+# contents live in /autograder/source, the student submission is in
+# /autograder/submission, and output must be written to
+# /autograder/results/results.json.
+#
+# This is a PROBE, not a grader: the submission is never read. We copy a fixed,
+# pre-validated results.json into the results directory and exit 0.
+set -euo pipefail
+
+# AUTOGRADER_ROOT is /autograder on Gradescope. It is overridable only so this
+# script can be smoke-tested locally against a temp directory; Gradescope never
+# sets it.
+AUTOGRADER_ROOT="${AUTOGRADER_ROOT:-/autograder}"
+SOURCE_DIR="$AUTOGRADER_ROOT/source"
+RESULTS_DIR="$AUTOGRADER_ROOT/results"
+
+echo "[probe] gs-extra-data-probe: static results.json, submission is ignored."
+echo "[probe] pwd=$(pwd)"
+echo "[probe] submission contents (for reference only):"
+ls -la "$AUTOGRADER_ROOT/submission" 2>/dev/null || echo "[probe] no submission directory"
+
+mkdir -p "$RESULTS_DIR"
+cp "$SOURCE_DIR/results.json" "$RESULTS_DIR/results.json"
+
+echo "[probe] wrote $RESULTS_DIR/results.json"
+exit 0

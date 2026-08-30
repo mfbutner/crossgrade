@@ -222,3 +222,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Built by exploring_ideas/gs-extra-data-probe/build.sh
+gs-extra-data-probe.zip

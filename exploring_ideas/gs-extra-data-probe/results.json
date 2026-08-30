@@ -1,0 +1,158 @@
+{
+  "score": 19.5,
+  "execution_time": 1,
+  "output": "=== GRADESCOPE extra_data PROBE BUILD ===\nThis autograder does NOT grade anything. It ignores the submission entirely and emits a fixed, static results.json.\nIts only purpose is to reveal where the `extra_data` field surfaces in Gradescope (student view, instructor view, API, exports).\nAll keys beginning with `probe_` are synthetic. All scores below are hard-coded and meaningless.",
+  "output_format": "text",
+  "test_output_format": "text",
+  "test_name_format": "text",
+  "visibility": "visible",
+  "stdout_visibility": "visible",
+  "extra_data": {
+    "probe_top_level_marker": "TOP_LEVEL_EXTRA_DATA_BEGIN",
+    "probe_top_level_string": "top-level plain string value",
+    "probe_top_level_int": 42,
+    "probe_top_level_float": 3.14159,
+    "probe_top_level_bool_true": true,
+    "probe_top_level_bool_false": false,
+    "probe_top_level_null": null,
+    "probe_top_level_list": ["alpha", "beta", "gamma"],
+    "probe_top_level_empty_list": [],
+    "probe_top_level_empty_dict": {},
+    "probe_top_level_special_chars": "line1\nline2\ttabbed <b>html</b> \"quoted\" 'single' \\backslash\\ unicode: é✓中",
+    "probe_top_level_nested": {
+      "probe_nested_level1_string": "level 1 value",
+      "probe_nested_level1_int": 100,
+      "probe_nested_level2": {
+        "probe_nested_level2_string": "level 2 value",
+        "probe_nested_level2_list": [1, 2, 3],
+        "probe_nested_level3": {
+          "probe_nested_level3_string": "level 3 value",
+          "probe_nested_level3_bool": true
+        }
+      }
+    },
+    "probe_top_level_marker_end": "TOP_LEVEL_EXTRA_DATA_END"
+  },
+  "tests": [
+    {
+      "score": 10.0,
+      "max_score": 10.0,
+      "status": "passed",
+      "name": "Probe 1 - passed, full credit, tagged, visible",
+      "name_format": "text",
+      "number": "1",
+      "output": "PROBE TEST 1 OUTPUT\nStatus: passed. Score 10/10. visibility=visible. Has tags.\nCheck whether this test's extra_data appears anywhere near this output.",
+      "output_format": "text",
+      "tags": ["probe", "passing", "visible"],
+      "visibility": "visible",
+      "extra_data": {
+        "probe_test_case_id": "test-1",
+        "probe_test_marker": "TEST_1_EXTRA_DATA_BEGIN",
+        "probe_test_string": "per-test plain string value",
+        "probe_test_int": 7,
+        "probe_test_float": 2.71828,
+        "probe_test_bool": true,
+        "probe_test_null": null,
+        "probe_test_list": ["red", "green", "blue"],
+        "probe_test_nested": {
+          "probe_test_nested_level1_string": "test level 1 value",
+          "probe_test_nested_level2": {
+            "probe_test_nested_level2_string": "test level 2 value",
+            "probe_test_nested_level2_int": 999
+          }
+        },
+        "probe_test_marker_end": "TEST_1_EXTRA_DATA_END"
+      }
+    },
+    {
+      "score": 2.5,
+      "max_score": 10.0,
+      "status": "failed",
+      "name": "Probe 2 - failed, partial credit, no tags",
+      "name_format": "text",
+      "number": "2",
+      "output": "PROBE TEST 2 OUTPUT\nStatus: failed. Score 2.5/10. visibility omitted (inherits top-level). No tags.\nFractional score present so we can see how partial credit renders next to extra_data.",
+      "output_format": "text",
+      "extra_data": {
+        "probe_test_case_id": "test-2",
+        "probe_test_marker": "TEST_2_EXTRA_DATA_BEGIN",
+        "probe_test_string": "per-test string on a failing test",
+        "probe_test_int": -1,
+        "probe_test_float": 0.5,
+        "probe_test_bool": false,
+        "probe_test_null": null,
+        "probe_test_list": ["only-one-item"],
+        "probe_test_nested": {
+          "probe_test_nested_level1_string": "failing test level 1",
+          "probe_test_nested_level2": {
+            "probe_test_nested_level2_string": "failing test level 2",
+            "probe_test_nested_level2_list": ["deep", "values"]
+          }
+        },
+        "probe_test_marker_end": "TEST_2_EXTRA_DATA_END"
+      }
+    },
+    {
+      "score": 0.0,
+      "max_score": 5.0,
+      "status": "failed",
+      "name": "Probe 3 - failed, zero credit, visibility=hidden",
+      "name_format": "text",
+      "number": "3",
+      "output": "PROBE TEST 3 OUTPUT\nStatus: failed. Score 0/5. visibility=hidden, so students should never see this test.\nDoes its extra_data still appear in the instructor view or the API?",
+      "output_format": "text",
+      "tags": ["probe", "hidden"],
+      "visibility": "hidden",
+      "extra_data": {
+        "probe_test_case_id": "test-3",
+        "probe_test_marker": "TEST_3_EXTRA_DATA_BEGIN",
+        "probe_test_string": "per-test string on a HIDDEN test",
+        "probe_test_int": 0,
+        "probe_test_float": -12.75,
+        "probe_test_bool": true,
+        "probe_test_null": null,
+        "probe_test_list": [],
+        "probe_test_nested": {
+          "probe_test_nested_level1_string": "hidden test level 1",
+          "probe_test_nested_level2": {
+            "probe_test_nested_level2_string": "hidden test level 2",
+            "probe_test_nested_level3": {
+              "probe_test_nested_level3_string": "hidden test level 3"
+            }
+          }
+        },
+        "probe_test_marker_end": "TEST_3_EXTRA_DATA_END"
+      }
+    },
+    {
+      "score": 7.0,
+      "max_score": 7.0,
+      "status": "passed",
+      "name": "Probe 4 - passed, visibility=after_published",
+      "name_format": "text",
+      "number": "4",
+      "output": "PROBE TEST 4 OUTPUT\nStatus: passed. Score 7/7. visibility=after_published.\nUse this one to check whether extra_data visibility tracks test visibility.",
+      "output_format": "text",
+      "tags": ["probe", "after_published"],
+      "visibility": "after_published",
+      "extra_data": {
+        "probe_test_case_id": "test-4",
+        "probe_test_marker": "TEST_4_EXTRA_DATA_BEGIN",
+        "probe_test_string": "per-test string with special chars: <i>html</i> \"quotes\" é✓",
+        "probe_test_int": 2147483647,
+        "probe_test_float": 1.0,
+        "probe_test_bool": false,
+        "probe_test_null": null,
+        "probe_test_list": ["x", "y", "z"],
+        "probe_test_nested": {
+          "probe_test_nested_level1_string": "after_published level 1",
+          "probe_test_nested_level2": {
+            "probe_test_nested_level2_string": "after_published level 2",
+            "probe_test_nested_level2_bool": true
+          }
+        },
+        "probe_test_marker_end": "TEST_4_EXTRA_DATA_END"
+      }
+    }
+  ]
+}
