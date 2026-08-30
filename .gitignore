@@ -3,11 +3,6 @@ chat_scratch_space.md
 .vscode/
 .venv*/
 
-## Exploration and prototypes -- kept locally, not part of the project
-diff-demos/
-gs-extra-data-probe/
-mock_ups/
-typechecking-exploration/
 
 # Byte-compiled / optimized / DLL files
 __pycache__/

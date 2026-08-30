@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ocdiff demo</title>
+<style>
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    background-color: rgb(20, 20, 20);
+    color: rgb(230, 230, 230);
+    margin: 0;
+    padding: 2rem;
+  }
+  h1 {
+    font-size: 1.25rem;
+    font-weight: 600;
+    margin: 0 0 1rem 0;
+  }
+  .labels {
+    display: flex;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-weight: bold;
+    margin-bottom: 0.25rem;
+  }
+  .labels span {
+    flex: 1 1 0;
+    padding: 0.25rem 0.5rem;
+    background-color: rgb(40, 40, 40);
+    border-bottom: 2px solid rgb(90, 90, 90);
+  }
+  pre.ocdiff-side {
+    font-size: 0.85rem;
+    line-height: 1.4;
+  }
+</style>
+</head>
+<body>
+<h1>ocdiff demo &mdash; OLD_CODE vs NEW_CODE</h1>
+<div class="labels"><span>old_code.py</span><span>new_code.py</span></div>
+<div><style>.ocdiff-container { display: flex; background-color: rgb(20, 20, 20); color: rgb(172, 172, 172); }.ocdiff-side { overflow-x: auto; margin: 0; }.ocdiff-lineno { color: rgb(59, 59, 59); background-color: rgb(0, 0, 61); }.ocdiff-delete { color: rgb(255, 0, 0); }.ocdiff-insert { color: rgb(0, 128, 0); }</style><div class="ocdiff-container"><pre class="ocdiff-side"><span class="ocdiff-lineno"> 1  </span><span class="ocdiff-line ocdiff-equal">def calculate_total(items):</span>
+<span class="ocdiff-lineno"> 2  </span><span class="ocdiff-line ocdiff-equal">    tot</span><span class="ocdiff-line ocdiff-delete">a</span><span class="ocdiff-line ocdiff-equal">l = 0</span>
+<span class="ocdiff-lineno"> 3  </span><span class="ocdiff-line ocdiff-equal">    for item in items:</span>
+<span class="ocdiff-lineno"> 4  </span><span class="ocdiff-line ocdiff-equal">        total += item.price</span>
+<span class="ocdiff-lineno"> 5  </span><span class="ocdiff-line ocdiff-delete">    return total</span>
+<span class="ocdiff-lineno">    </span><span class="ocdiff-line ocdiff-none"></span>
+<span class="ocdiff-lineno">    </span><span class="ocdiff-line ocdiff-none"></span>
+<span class="ocdiff-lineno"> 6  </span>
+<span class="ocdiff-lineno"> 7  </span>
+<span class="ocdiff-lineno"> 8  </span><span class="ocdiff-line ocdiff-equal">def apply_discount(total, discount):</span>
+<span class="ocdiff-lineno">    </span><span class="ocdiff-line ocdiff-none"></span>
+<span class="ocdiff-lineno"> 9  </span><span class="ocdiff-line ocdiff-equal">    return total - discount</span>
+</pre><pre class="ocdiff-side"><span class="ocdiff-lineno"> 1  </span><span class="ocdiff-line ocdiff-equal">def calculate_total(items</span><span class="ocdiff-line ocdiff-insert">, tax_rate=0.0</span><span class="ocdiff-line ocdiff-equal">):</span>
+<span class="ocdiff-lineno"> 2  </span><span class="ocdiff-line ocdiff-equal">    totl = 0</span>
+<span class="ocdiff-lineno"> 3  </span><span class="ocdiff-line ocdiff-equal">    for item in item</span><span class="ocdiff-line ocdiff-insert">m</span><span class="ocdiff-line ocdiff-equal">s:</span>
+<span class="ocdiff-lineno"> 4  </span><span class="ocdiff-line ocdiff-equal">        total += item.price</span><span class="ocdiff-line ocdiff-insert"> * item.quantiy</span>
+<span class="ocdiff-lineno">    </span><span class="ocdiff-line ocdiff-none"></span>
+<span class="ocdiff-lineno"> 5  </span><span class="ocdiff-line ocdiff-insert">    total *= (1 + tax_rate)</span>
+<span class="ocdiff-lineno"> 6  </span><span class="ocdiff-line ocdiff-insert">    return rond(total, 2)</span>
+<span class="ocdiff-lineno"> 7  </span>
+<span class="ocdiff-lineno"> 8  </span>
+<span class="ocdiff-lineno"> 9  </span><span class="ocdiff-line ocdiff-equal">def apply_discount(total, discount</span><span class="ocdiff-line ocdiff-insert">_precent</span><span class="ocdiff-line ocdiff-equal">):</span>
+<span class="ocdiff-lineno"> 10 </span><span class="ocdiff-line ocdiff-insert">    discount = total * (discount_precent / 100)</span>
+<span class="ocdiff-lineno"> 11 </span><span class="ocdiff-line ocdiff-equal">    return total - discount</span>
+</pre></div></div>
+</body>
+</html>
