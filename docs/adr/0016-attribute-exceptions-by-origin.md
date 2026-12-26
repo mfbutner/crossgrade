@@ -2,7 +2,11 @@
 
 An exception during a run is a submission fault, an instructor fault or a harness fault, and that decides whether the run continues and what the student is told. `unittest`'s split between errors and failures doesn't answer this: a student's function raising `IndexError` counts as an error, yet it should fail only that test. We look at whose code is in the traceback, and let instructors override the result.
 
-Inside a test body, a failed assertion or an exception with student code in its traceback fails that test. Everything else halts the run as ungradable. A halt is attributed in this order:
+Inside a test body, a failed assertion or an exception with student code in its traceback fails that test. Everything else halts the run as ungradable.
+
+Student code counts as being in the traceback when a frame comes from the working copy, or when the exception itself points there: a `SyntaxError`'s `filename`, an `ImportError`'s `path`, or an `AttributeError` whose `obj` is a module from the working copy. The last two cover a student who misnames a required function. Python raises those exceptions from the test's own line, so there is no student frame to find.
+
+A halt is attributed in this order:
 
 1. `UngradableSubmissionError` or `UngradableInstructorError`, if raised, states the fault.
 2. Student code in the traceback means a submission fault. The student is also told to contact the instructor if they believe their code is correct, because this is a guess.
@@ -17,6 +21,7 @@ Inside a test body, a failed assertion or an exception with student code in its 
 ## Consequences
 
 - An instructor who checks compilation in `setUpClass` must raise `UngradableSubmissionError` for the student to be told to fix it.
+- A missing submission file, or a student function that takes the wrong number of arguments, leaves nothing pointing at the working copy. Both halt the run as an instructor fault unless the test checks first and calls `self.fail()`.
 - A broad `except Exception` in a test can swallow `UngradableError`. Documentation tells instructors to re-raise it first.
 
 Full reasoning: [SPEC.md](../../SPEC.md) §5 "Attributing an exception", §7 items 18 (what makes a run ungradable) and 31 (three kinds of fault).

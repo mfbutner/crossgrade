@@ -13,6 +13,7 @@ The regular-credit pool in each scope must total exactly 1.0. Tests without a de
 
 - `weight` is read-only once tests start, because the totals have already been checked.
 - Points shown on Gradescope may not visibly add up to a section's total. We round only the numbers being written.
+- "Exactly 1.0" allows a difference of up to `1e-9`. In floating point `0.1 + 0.2 + 0.7` is `0.9999999999999999`, so a strict comparison would reject a correct suite. Exact fractions would instead reject three tests at `1/3`.
 - `@weight(5)`, which is valid in `gradescope-utils`, is an error here.
 
 Full reasoning: [SPEC.md](../../SPEC.md) §4 "What a test is worth", §7 item 16 (finer-grained score bounds).

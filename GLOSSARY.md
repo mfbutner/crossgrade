@@ -101,11 +101,15 @@ The last-resort path that reports an ungradable run when the emitter itself fail
 ### Grading
 
 **Score**:
-The fraction, from 0.0 to 1.0, of what a test or run is worth that was earned.
+The fraction, from 0.0 to 1.0, of what a test is worth that was earned.
 _Avoid_: Points, percentage
 
+**Total score**:
+The fraction, from 0.0 to 1.0, of what the whole submission is worth that was earned.
+_Avoid_: Score (for the whole run), total points
+
 **Points**:
-A score converted to a platform's own scale. Only some platforms use them.
+A score or total score converted to a platform's own scale. Only some platforms use them.
 
 **Section**:
 A named group of tests that share a portion of the grade. Unrelated to how tests are divided into classes.
