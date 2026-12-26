@@ -1519,7 +1519,7 @@ For student code, testing *any* frame rather than the deepest one is what makes 
 | Fault | Message |
 |---|---|
 | submission, declared | the instructor's own message, and to fix it and resubmit |
-| submission, inferred | the exception's type and message, to fix it and resubmit, and to contact the instructor if they believe their code is correct |
+| submission, inferred | the exception's type and message, the student program's details for a `StudentProgramError` (§8), to fix it and resubmit, and to contact the instructor if they believe their code is correct |
 | instructor or harness | that this is not the submission's fault, and to contact the instructor |
 
 The full traceback goes only to the instructor, in stdout and in the hidden test entry (§3 `targets/`), since it can expose test source. For a harness fault, the instructor's record also says that this looks like a bug in Crossgrade and should be reported there.
@@ -1896,7 +1896,7 @@ def test_doubles(self):
 | Parameter | Meaning |
 |---|---|
 | command | A list, or a string split with `shlex.split`. A string containing a wildcard, pipe, redirect or other shell syntax raises `CrossgradeError` that says to use `shell=True`. A list passes those characters literally. |
-| `shell` | Run a string through a shell, as `student`. |
+| `shell` | Run a string through `sh`, as `student`. |
 | `stdin` | Text, or an absolute `Path`. The harness reads the file, so it can be one the student can't open. |
 | `timeout` | 10 seconds by default, 60 for compiling. |
 | `cwd` | The working copy by default. |
@@ -1921,6 +1921,8 @@ def test_doubles(self):
 
 `StudentProgramError` is the base class of the first group. When a process ran, the exception carries a `ProgramResult` with the output captured so far. Too much output raises because returning shortened output could make a test compare incomplete text without knowing it. With `shell=True`, a mistyped command is only exit code 127, so it looks like the student's failure. Running a passing fixture catches that.
 
+**Crashes inside a shell look different.** Without a shell, the harness starts the student program itself and sees the signal, so a segmentation fault is exit code `-11`. With one, the shell sees the signal and exits with 128 plus its number, `139`. The harness describes that as a crash too. The shell is `sh` and not `bash`, because `sh` wrote "Segmentation fault" to stderr in every form tested in the image, while `bash` wrote nothing for `./main | sort`. A test that needs bash syntax passes `["bash", "-c", "..."]`. Documentation should state one limit: in a pipe, the exit code is the last command's, so `./main | sort` exits with 0 even if `./main` crashes. Stderr then has the only sign of the crash, and `hide_details=True` hides that from the student.
+
 **The environment is built from scratch.** It has `PATH`, `HOME`, `USER` and a UTF-8 locale, plus whatever `env` adds. Nothing else is inherited, because Gradescope passes `run_autograder` its submission URLs and sometimes `BASIC_AUTH`. `PATH` is the harness's own with the course's Python first, so `python3` is 3.14 and a compiler added to `PATH` in a Dockerfile is found. Documentation should advise against `env=os.environ`, which exposes those values and sets `HOME` to `/root`. Pass single variables instead.
 
 **When a student process ends.** Once the process the test started exits or is stopped, the harness kills every process owned by `student`, repeating until none are left, and only then returns (ADR 0017). Killing the process group misses a process that has left it. It then checks the working copy, removes links that lead out of it and named pipes, and raises if it found any. Without the check, a test running as root could follow a student's link to a hidden test and print it, or wait forever on a pipe. Locally only the process group can be killed.
@@ -1931,7 +1933,11 @@ def test_doubles(self):
 - stdin, stdout and stderr, each shortened past 10,000 characters
 - how it ended, such as "crashed: segmentation fault" or "stopped after 10 seconds"
 
-With `hide_details=True` the student sees only how it ended, since a student program can print its own input. The test still gets the full result. For a failed test, the instructor's log has all the details either way, shortened in the same way because Gradescope cuts the log at 100,000 characters by removing the middle. A test's own assertion messages aren't affected by `hide_details`. A compile failure always shows the compiler's output.
+The list starts with any student programs the test's class ran in `setUpClass`, labeled as run before the tests. Running a student program once there and checking its output in several tests is a normal pattern, and those students need the details too. Successful compiles are left out.
+
+If a `StudentProgramError` stops the run, such as a timeout in `setUpClass`, the student's message includes the same details for that student program.
+
+With `hide_details=True` the student sees only how it ended, since a student program can print its own input. The test still gets the full result. The instructor's log has all the details either way, for failed tests, for student programs run in `setUpClass` and for one that stops the run. They are shortened in the same way, because Gradescope cuts the log at 100,000 characters by removing the middle. A test's own assertion messages aren't affected by `hide_details`. A compile failure always shows the compiler's output.
 
 A C++ segmentation fault usually prints nothing. Documentation should recommend compiling with `-g -fsanitize=address`, which names the line.
 
