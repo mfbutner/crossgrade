@@ -1,20 +1,24 @@
 """Where Gradescope puts a submission and expects a result."""
 
 import json
+import os
 import shutil
+import stat
 import tempfile
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
-from crossgrade.errors import CrossgradeError
+from crossgrade.errors import CrossgradeError, UngradableSubmissionError
+from crossgrade.isolation import Isolation, StudentUser, find_escapes, lock_down
 from crossgrade.messages import instructor_summary, student_message
 from crossgrade.platforms import GRADESCOPE
 from crossgrade.result import UngradableReason
 
-# Outside /autograder, and deliberately not configurable, because it is deleted
-# at the start of every run.
-_WORK_DIR = Path("/crossgrade/work")
+# Outside every private directory, so that student processes can reach it. Deliberately
+# not configurable, because the working copy in it is deleted at the start of every run.
+_WORK_DIR = Path("/student")
+_HARNESS_DIR = Path(__file__).resolve().parent.parent
 
 _LAST_RESORT = b"""{
   "score": 0,
@@ -46,8 +50,8 @@ class GradescopeAdapter:
         self.results_path.write_bytes(results)
 
     @contextmanager
-    def working_copy(self) -> Generator[Path]:
-        """A fresh copy of the submission for tests to use."""
+    def working_copy(self) -> Generator[Isolation]:
+        """A fresh copy of the submission, and the means to run student programs in it."""
         if not self._submission.is_dir():
             raise CrossgradeError(
                 f"There is no submission directory at {self._submission}. For a local run, "
@@ -57,18 +61,37 @@ class GradescopeAdapter:
             with tempfile.TemporaryDirectory(
                 prefix="crossgrade-", ignore_cleanup_errors=True,
             ) as temporary:
-                yield self._copy_into(Path(temporary).resolve())
+                yield self._copy_into(Path(temporary).resolve(), None)
         else:
+            user = lock_down([self._root, Path("/crossgrade"), _HARNESS_DIR])
             _clear_work_dir()
-            yield self._copy_into(_WORK_DIR)
+            yield self._copy_into(_WORK_DIR, user)
 
-    def _copy_into(self, directory: Path) -> Path:
+    def _copy_into(self, directory: Path, user: StudentUser | None) -> Isolation:
         copy = directory / "submission"
+        not_allowed: list[Path] = []
+
+        def named_pipes(parent: str, names: list[str]) -> list[str]:
+            """Copying one would fail, or wait forever."""
+            pipes = [name for name in names if Path(parent, name).is_fifo()
+                     and not Path(parent, name).is_symlink()]
+            not_allowed.extend(copy / Path(parent, name).relative_to(self._submission)
+                               for name in pipes)
+            return pipes
+
         try:
-            shutil.copytree(self._submission, copy, symlinks=True)
+            shutil.copytree(self._submission, copy, symlinks=True, ignore=named_pipes)
+            _give_to_student(copy, user)
         except OSError as error:
             raise CrossgradeError(f"The submission could not be copied: {error}") from error
-        return copy
+        not_allowed += find_escapes(copy)
+        if not_allowed:
+            names = ", ".join(sorted(str(path.relative_to(copy)) for path in not_allowed))
+            raise UngradableSubmissionError(
+                "Your submission contains named pipes, or links that lead out of its own "
+                f"directory, which aren't allowed: {names}"
+            )
+        return Isolation(copy, user)
 
     def emergency_results(self, reason: UngradableReason) -> bytes:
         """Report a run when the ordinary chain and emitter can't.
@@ -97,9 +120,25 @@ class GradescopeAdapter:
             return _LAST_RESORT
 
 
+def _give_to_student(copy: Path, user: StudentUser | None) -> None:
+    """Remove execute permission from files, as Gradescope does, and change their owner."""
+    for parent, directories, files in os.walk(copy):
+        for path in [Path(parent), *(Path(parent, name) for name in directories + files)]:
+            if not path.is_symlink():
+                mode = stat.S_IMODE(path.stat().st_mode)
+                path.chmod(mode | 0o700 if path.is_dir() else mode & 0o666)
+            if user is not None:
+                os.chown(path, user.uid, user.gid, follow_symlinks=False)
+    copy.chmod(0o700)
+
+
 def _clear_work_dir() -> None:
-    if _WORK_DIR.resolve() != _WORK_DIR:
-        raise CrossgradeError(f"{_WORK_DIR} is or is inside a symlink, so it wasn't deleted.")
-    if _WORK_DIR.exists():
-        shutil.rmtree(_WORK_DIR)
-    _WORK_DIR.mkdir(parents=True)
+    copy = _WORK_DIR / "submission"
+    if copy.resolve() != copy:
+        raise CrossgradeError(f"{copy} is or is inside a symlink, so it wasn't deleted.")
+    if copy.exists():
+        shutil.rmtree(copy)
+    _WORK_DIR.mkdir(exist_ok=True)
+    # Student processes may enter it, but not replace the working copy with a link.
+    os.chown(_WORK_DIR, 0, 0)
+    _WORK_DIR.chmod(0o755)

@@ -10,7 +10,12 @@ from enum import Enum, auto
 from pathlib import Path
 from types import CodeType, ModuleType
 
-from crossgrade.errors import CrossgradeError, UngradableError, UngradableSubmissionError
+from crossgrade.errors import (
+    CrossgradeError,
+    StudentProgramError,
+    UngradableError,
+    UngradableSubmissionError,
+)
 from crossgrade.result import Failure, Fault, UngradableReason
 
 _HARNESS_DIR = Path(__file__).resolve().parent
@@ -48,6 +53,9 @@ class Attributor:
         self._student_dir = student_dir
 
     def involves_student_code(self, exc: BaseException) -> bool:
+        # A student program runs in its own process, so it leaves no frame here.
+        if isinstance(exc, StudentProgramError):
+            return True
         return any(place.origin is _Origin.STUDENT for place in self._places(exc)) or (
             self._points_at_student_code(exc)
         )
@@ -86,6 +94,7 @@ class Attributor:
             error_type=type(exc).__name__,
             message=message_of(exc),
             traceback=full_traceback(exc),
+            program=exc.run if isinstance(exc, StudentProgramError) else None,
         )
 
     def _fault(self, exc: BaseException) -> tuple[Fault, bool]:

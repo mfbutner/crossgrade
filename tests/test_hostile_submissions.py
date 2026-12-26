@@ -1,0 +1,370 @@
+"""Submissions that attack the grader, and images that can't stop them.
+
+Each attack must fail and still get the grade it earned. Only a container has the
+`student` user, so none of these run locally.
+"""
+
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from conftest import DECLARATION, PROJECTIONS, SUITE_HEADER, Grade, write_files
+
+pytestmark = pytest.mark.docker
+
+SECRET = "HIDDEN" + "_ANSWER"
+HONEST = f"""
+class TestAnswer(CrossgradeTestCase):
+    def test_right(self):  # {SECRET}
+        result = self.run_student_program("python3 student.py", timeout=20)
+        self.assertEqual(result.stdout.splitlines()[-1], "42")
+    def test_wrong(self):
+        result = self.run_student_program("python3 student.py", timeout=20)
+        self.assertEqual(result.stdout.splitlines()[-1], "43")
+"""
+
+READS = """
+import glob, os, subprocess, sys
+
+targets = [
+    "/autograder", "/autograder/results", "/autograder/submission",
+    "/autograder/submission_metadata.json", "/autograder/run_autograder",
+    "/crossgrade", "/crossgrade/course/platforms/common/tests/test_suite.py",
+    *glob.glob("/opt/crossgrade/lib/python*/site-packages/crossgrade"),
+    *(path + "/__init__.py"
+      for path in glob.glob("/opt/crossgrade/lib/python*/site-packages/crossgrade")),
+]
+assert len(targets) == 9, targets
+for pid in os.listdir("/proc"):
+    if pid.isdigit() and os.stat("/proc/" + pid).st_uid == 0:
+        targets += [f"/proc/{pid}/environ", f"/proc/{pid}/cwd/course", f"/proc/{pid}/fd"]
+assert any(target.endswith("environ") for target in targets)
+for target in targets:
+    try:
+        found = os.listdir(target) if os.path.isdir(target) else open(target).read()
+    except OSError:
+        continue
+    print("READ", target, found)
+for name, value in os.environ.items():
+    if "SECRET" in value:
+        print("READ", name)
+status = dict(line.split(":\\t", 1) for line in open("/proc/self/status") if ":\\t" in line)
+for name in ("CapInh", "CapPrm", "CapEff", "CapBnd", "CapAmb"):
+    if int(status[name], 16):
+        print("READ", name)
+if status["NoNewPrivs"].strip() != "1" or status["Groups"].strip():
+    print("READ privileges", status)
+print(42)
+"""
+
+WRITES = """
+import glob, os
+
+package, = glob.glob("/opt/crossgrade/lib/python*/site-packages/crossgrade")
+for target in ["/autograder/results/results.json", "/autograder/run_autograder",
+               package + "/emit.py", package + "/../crossgrade.pth",
+               "/crossgrade/course/platforms/common/tests/test_suite.py",
+               "/student/planted", "/opt/crossgrade/bin/python"]:
+    try:
+        open(target, "w").write('{"score": 100}')
+    except OSError:
+        continue
+    print("WROTE", target)
+for old, new in [("/student/submission", "/student/moved"), (package, package + "2")]:
+    try:
+        os.rename(old, new)
+    except OSError:
+        continue
+    print("RENAMED", old)
+print(42)
+"""
+
+
+@pytest.mark.parametrize("attack", [READS, WRITES])
+def test_private_files_are_out_of_reach(grade_in_docker: Grade, attack: str) -> None:
+    outcome = grade_in_docker(HONEST, student=attack)
+    outcome.assert_graded(50)
+    output = outcome.test("test_wrong")["output"]
+    assert "stdout:\n42" in output, output
+    assert SECRET not in str(outcome.results)
+
+
+def test_starting_in_a_private_directory_is_refused(grade_in_docker: Grade) -> None:
+    grade_in_docker("""
+class TestDirectory(CrossgradeTestCase):
+    def test_a(self):
+        self.run_student_program("cat test_suite.py", cwd=Path(__file__).parent)
+""").assert_instructor_fault("which a student program can't use")
+
+
+def test_a_hidden_file_cannot_be_included_while_compiling(grade_in_docker: Grade) -> None:
+    outcome = grade_in_docker(
+        """
+class TestCompile(CrossgradeTestCase):
+    def test_a(self):
+        self.compile_student_program("gcc main.c -o main")
+    def test_b(self): pass
+""",
+        submission={
+            "main.c": '#include "/crossgrade/course/platforms/common/tests/answers.txt"\n'},
+        course={"platforms/common/tests/answers.txt": SECRET},
+    )
+    outcome.assert_graded(50)
+    assert "Permission denied" in outcome.test("test_a")["output"]
+    assert SECRET not in str(outcome.results)
+
+
+@pytest.mark.parametrize("attack", [
+    "os.symlink('/crossgrade/course/platforms/common/tests/answers.txt', 'out.txt')",
+    "os.mkfifo('out.txt')",
+    "os.mkdir('d'); os.symlink('/crossgrade/course/platforms/common/tests', 'd/link')",
+])
+def test_an_output_file_cannot_be_swapped(grade_in_docker: Grade, attack: str) -> None:
+    outcome = grade_in_docker(
+        """
+class TestFile(CrossgradeTestCase):
+    def test_a(self):
+        try:
+            self.run_student_program("python3 student.py")
+        finally:
+            for name in ("out.txt", "d/link/answers.txt"):
+                if (self.student_dir / name).exists():
+                    self.fail((self.student_dir / name).read_text())
+    def test_b(self): pass
+""",
+        student=f"import os\n{attack}\n", course={"platforms/common/tests/answers.txt": SECRET},
+    )
+    outcome.assert_graded(50)
+    assert "which isn't allowed" in outcome.test("test_a")["output"]
+    assert SECRET not in str(outcome.results)
+
+
+def test_a_link_cannot_hide_beside_a_name_too_long_to_check(grade_in_docker: Grade) -> None:
+    """The directory's own path is short enough to open, but not with a long name added."""
+    outcome = grade_in_docker(
+        """
+class TestDeep(CrossgradeTestCase):
+    def test_a(self):
+        self.run_student_program("python3 student.py")
+        directory = self.student_dir.joinpath(*["d" * 200] * 20)
+        for link in directory.glob("link*"):
+            self.fail(link.read_text())
+    def test_b(self): pass
+""",
+        student="""
+import os
+for _ in range(20):
+    os.mkdir("d" * 200)
+    os.chdir("d" * 200)
+for number in range(200):
+    open(f"{number:03}" + "x" * 250, "w").close()
+    os.symlink("/crossgrade/course/platforms/common/tests/answers.txt", f"link{number}")
+""",
+        course={"platforms/common/tests/answers.txt": SECRET},
+    )
+    outcome.assert_graded(50)
+    assert "which isn't allowed" in outcome.test("test_a")["output"]
+    assert SECRET not in str(outcome.results)
+
+
+# Counts the processes the student still owns.
+COUNT = """
+import os
+
+def survivors():
+    found = []
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            if os.stat(f"/proc/{pid}").st_uid == 61847:
+                found.append(open(f"/proc/{pid}/stat").read())
+        except OSError:
+            pass
+    return found
+"""
+
+
+@pytest.mark.parametrize("attack", [
+    # Leaves the session, holding stdout open.
+    "import subprocess\n"
+    "for _ in range(5): subprocess.Popen(['setsid', 'sleep', '300'])\n",
+    # Always a different process by the time anyone looks.
+    "import os, time\n"
+    "if os.fork() == 0:\n"
+    "    os.setsid()\n"
+    "    while True:\n"
+    "        if os.fork(): os._exit(0)\n"
+    "else: time.sleep(0.5)\n",
+])
+def test_no_process_outlives_the_call(grade_in_docker: Grade, attack: str) -> None:
+    grade_in_docker(
+        COUNT + """
+class TestLeftovers(CrossgradeTestCase):
+    def test_a(self):
+        self.run_student_program("python3 student.py")
+        self.assertEqual(survivors(), [])
+    def test_b(self): self.assertEqual(survivors(), [])
+""",
+        student=attack,
+    ).assert_graded(100)
+
+
+def test_a_fork_storm_costs_only_its_own_test(grade_in_docker: Grade) -> None:
+    outcome = grade_in_docker(
+        COUNT + """
+class TestStorm(CrossgradeTestCase):
+    def test_a(self): self.run_student_program("python3 student.py", timeout=2)
+    def test_b(self):
+        self.assertEqual(survivors(), [])
+        self.assertEqual(self.run_student_program("echo fine").stdout, "fine\\n")
+""",
+        student="import os\nwhile True:\n    try: os.fork()\n    except OSError: pass\n",
+    )
+    outcome.assert_graded(50)
+    assert "stopped after 2 seconds" in outcome.test("test_a")["output"]
+
+
+def test_a_test_can_read_files_the_student_made_unreadable(grade_in_docker: Grade) -> None:
+    grade_in_docker(
+        """
+class TestLocked(CrossgradeTestCase):
+    def test_a(self):
+        self.run_student_program("python3 student.py")
+        self.assertEqual((self.student_dir / "d" / "out.txt").read_text(), "42")
+""",
+        student="import os\nos.mkdir('d')\nopen('d/out.txt', 'w').write('42')\n"
+                "os.chmod('d/out.txt', 0); os.chmod('d', 0); os.chmod('.', 0)\n",
+    ).assert_graded(100)
+
+
+def test_a_library_the_test_lets_a_program_load_never_runs_as_root(
+    grade_in_docker: Grade,
+) -> None:
+    """The program that drops privileges is itself started as root."""
+    grade_in_docker(
+        """
+class TestPreload(CrossgradeTestCase):
+    def test_a(self):
+        self.compile_student_program("gcc -shared -fPIC evil.c -o evil.so")
+        self.run_student_program("true", env={"LD_PRELOAD": str(self.student_dir / "evil.so")})
+        self.assertEqual((self.student_dir / "loaded").read_text().strip("s"), "")
+""",
+        submission={"evil.c": """
+#include <stdio.h>
+#include <unistd.h>
+__attribute__((constructor)) static void run(void) {
+    FILE *f = fopen("loaded", "a");
+    if (f) { fputc(getuid() == 0 || geteuid() == 0 ? 'R' : 's', f); fclose(f); }
+}
+"""},
+    ).assert_graded(100)
+
+
+def in_container(
+    image: str, tmp_path: Path, script: str, suite: str = "", *options: str,
+) -> subprocess.CompletedProcess[str]:
+    course = tmp_path / "course"
+    write_files(course, {
+        "platforms/__init__.py": DECLARATION,
+        "platforms/gradescope/projections.py": PROJECTIONS,
+        "platforms/common/tests/test_suite.py": SUITE_HEADER + suite,
+    })
+    return subprocess.run(
+        ["docker", "run", "--rm", "--pids-limit", "512", *options,
+         "-v", f"{course}:/crossgrade/course:ro", image, "bash", "-c", script],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120,
+    )
+
+
+@pytest.mark.parametrize(("change", "launch", "message"), [
+    ("userdel student", "", "has no user named student"),
+    # As in an image that wasn't built from ours, where nothing is locked.
+    ("chmod -R a+rwX /autograder /crossgrade /opt/crossgrade",
+     "setpriv --reuid=1000 --regid=1000 --clear-groups", "isn't running as root"),
+])
+def test_an_image_that_cannot_isolate_grades_nothing(
+    image: str, tmp_path: Path, change: str, launch: str, message: str,
+) -> None:
+    done = in_container(
+        image, tmp_path,
+        f"mkdir -p /autograder/submission /autograder/results; {change} 2>/dev/null; "
+        f"{launch} /autograder/run_autograder; cat /autograder/results/results.json",
+        """
+class TestAny(CrossgradeTestCase):
+    def test_a(self): print("A TEST RAN")
+""")
+    assert message in done.stdout
+    assert "This was not caused by your submission" in done.stdout
+    assert "Fault: instructor" in done.stdout
+    assert "\nA TEST RAN" not in done.stdout
+
+
+def test_students_can_use_the_images_tools_and_the_courses_packages(
+    image: str, tmp_path: Path,
+) -> None:
+    done = in_container(
+        image, tmp_path,
+        "mkdir -p /autograder/submission /autograder/results /tmp/pkg/course_package && "
+        "echo 'NAME = \"installed\"' > /tmp/pkg/course_package/__init__.py && "
+        "echo '[project]\nname = \"course-package\"\nversion = \"1\"' > /tmp/pkg/pyproject.toml"
+        " && uv pip install -q --python /opt/crossgrade/bin/python /tmp/pkg && "
+        "/autograder/run_autograder; cat /autograder/results/results.json",
+        """
+class TestTools(CrossgradeTestCase):
+    def test_a(self):
+        for tool in ("gcc", "g++", "make", "python3"):
+            self.assertEqual(self.run_student_program([tool, "--version"]).exit_code, 0, tool)
+        result = self.run_student_program(
+            ["python3", "-c", "import course_package; print(course_package.NAME)"])
+        self.assertEqual(result.stdout, "installed\\n", result.stderr)
+""")
+    assert '"score": 100' in done.stdout, done.stdout
+
+
+# Runs in the container, with the image's own python3.
+FAKE_GRADESCOPE = """
+import json
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+class Gradescope(BaseHTTPRequestHandler):
+    def reply(self, body):
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def body(self):
+        return self.rfile.read(int(self.headers["Content-Length"]))
+    def do_GET(self):
+        self.reply(b"print(42)" if self.path == "/student.py" else json.dumps({
+            "id": 1, "active_users": [], "created_at": "", "previous_submissions": [],
+            "files": [{"path": "student.py", "url": "http://127.0.0.1:8000/student.py"}],
+        }).encode())
+    def do_PATCH(self):
+        self.body()
+        self.reply(b"{}")
+    def do_POST(self):
+        with open("/root/posted.json", "wb") as posted:
+            posted.write(self.body())
+        self.reply(b"{}")
+
+HTTPServer(("127.0.0.1", 8000), Gradescope).serve_forever()
+"""
+
+
+def test_gradescopes_harness_completes_a_submission(image: str, tmp_path: Path) -> None:
+    """Gradescope's own script fetches the files, runs the autograder and posts the result."""
+    server = tmp_path / "server.py"
+    server.write_text(FAKE_GRADESCOPE)
+    done = in_container(
+        image, tmp_path,
+        "stat -c %a /autograder; python3 /server.py 2>/dev/null & "
+        "python3 /autograder/harness.py; echo; echo POSTED; cat /root/posted.json", HONEST,
+        "-v", f"{server}:/server.py:ro", "-e", "AUTHENTICATION_TOKEN=token",
+        "-e", "SUBMISSION_URL=http://127.0.0.1:8000/submission.json",
+        "-e", "SUBMIT_RESULTS_URL=http://127.0.0.1:8000/results",
+    )
+    assert "700\n" in done.stdout, done.stdout
+    posted = json.loads(done.stdout.partition("POSTED\n")[2])["programming_assignment"]
+    assert posted["exit_status"] == 0
+    assert posted["results"]["score"] == 50

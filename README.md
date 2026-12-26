@@ -2,11 +2,14 @@
 
 Crossgrade runs an instructor's `unittest` suite against a student's submission and reports the result to Gradescope. PrairieLearn support is planned.
 
-**Don't grade a real class with this version.** Student code that a suite imports or runs has root access in the container, so a submission can read the tests and change its own grade.
+**Only some suites are safe to use with a real class.** A suite is safe if it runs student code only through `run_student_program` and `compile_student_program`. Those run it as a user who can't reach the tests, the results or Crossgrade. If a test imports student code or starts it any other way, that code runs as root. It can then read the tests and change its own grade. Read the [known limits](#known-limits) too.
 
 ## Write a suite
 
-[examples/gradescope](examples/gradescope) is a complete course. Copy it to start.
+Copy one of these complete courses to start:
+
+- [examples/gradescope_c](examples/gradescope_c) compiles and runs a C program. It is safe to use with a real class.
+- [examples/gradescope](examples/gradescope) imports a student's Python module, so it isn't.
 
 ```
 platforms/
@@ -36,7 +39,73 @@ A weight is a fraction of the grade, not a number of points. Tests without one s
 PROJECTIONS = gradescope_standard(max_points=100)
 ```
 
-Read the submission through `self.student_dir`, which is a fresh copy made for each run. Never use a literal `/autograder/...` path. To import student code, add `student_dir` to `sys.path` yourself.
+Read the submission through `self.student_dir`, which is a fresh copy made for each run. Never use a literal `/autograder/...` path. Submitted files aren't executable, because Gradescope doesn't keep that permission, so run a script with `bash run.sh`.
+
+## Run a student program
+
+```python
+class TestDouble(CrossgradeTestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.compile_student_program("g++ -g -fsanitize=address *.cpp -o main", shell=True)
+
+    def test_doubles(self):
+        result = self.run_student_program("./main", stdin="21\n")
+        self.assertEqual(result.exit_code, 0)
+        self.assertEqual(result.stdout, "42\n")
+```
+
+Both methods work in tests and in `setUpClass`, and take the same arguments:
+
+| Argument | Meaning | Default |
+|---|---|---|
+| command | A list, or a string that is split into words | Required |
+| `shell` | Run a string through `sh`. Needed for wildcards, pipes and redirects. | `False` |
+| `stdin` | Text, or an absolute `Path`, which can be a file students can't read | Empty |
+| `timeout` | Seconds | 10, or 60 to compile |
+| `cwd` | Where to start, relative to `student_dir` | `student_dir` |
+| `env` | Environment variables to add | None |
+| `max_output` | The most bytes allowed for each of stdout and stderr | 10,000,000 |
+| `hide_details` | Show the student only how the program ended | `False` |
+
+The result has `exit_code`, `stdout`, `stderr`, `stdout_bytes`, `stderr_bytes`, `timed_out`, `command`, `cwd`, `env` and `stdin`. A signal such as a segmentation fault gives a negative exit code, or 128 plus the signal's number with `shell=True`. A crash is returned and not raised, so check `exit_code`.
+
+These raise `StudentProgramError`, which fails a test but stops the run if it leaves `setUpClass`:
+
+- The program ran too long or wrote too much. The error's `result` has the output so far.
+- The program isn't in the submission, or isn't executable.
+- The program left behind a named pipe, or a link that leads out of the submission.
+- A compiler exited with a nonzero code. The student sees its output.
+
+A misspelled command such as `gccc` stops the run as your mistake. With `shell=True` it is only exit code 127, which looks like the student's failure, so always run a passing fixture.
+
+When the program exits, Crossgrade kills everything it started. You can't start a server in one call and talk to it in another.
+
+Some advice:
+
+- **Several executables.** Compile each one in the tests that need it. If one fails to compile in `setUpClass`, nothing is graded.
+- **Segmentation faults.** A C++ program that crashes usually prints nothing. Compiling with `-g -fsanitize=address`, as above, names the line.
+- **`max_output`.** Base it on the expected answer with plenty of room, such as `max(100_000, 10 * len(expected))`. Runaway output then stops early.
+- **`env`.** Never pass `os.environ`. It has Gradescope's credentials. Pass the variables you need, such as `{"JAVA_HOME": "/opt/java"}`.
+- **bash.** The shell is `sh`. For bash syntax, pass `["bash", "-c", "..."]`.
+
+### What the student sees
+
+A failed test shows its message, then each student program the test ran: the command, added variables, stdin, stdout, stderr and how it ended. Programs its class ran in `setUpClass` come first. Text past 10,000 characters is shortened.
+
+`hide_details=True` leaves only how the program ended. Your test still gets the full result, and the autograder output that only you can see has the details. It doesn't change your own assertion messages, and `assertEqual(result.stdout, expected)` shows both values.
+
+### Known limits
+
+- Student code that a test imports or starts some other way runs as root.
+- Student programs can read private files you put outside `/crossgrade` and `/autograder`. Keep them with the tests.
+- Student programs can read anything a test copies into `student_dir`, such as a hidden `main.cpp`.
+- Student programs can use the network, so one could send its input elsewhere.
+- Files left in `student_dir`, `/tmp` or the `student` user's home directory stay there for later tests.
+- Links that lead out of the submission aren't allowed, so a student program can't create a Python virtual environment.
+- If you forget `hide_details=True`, that test's input is revealed.
+- In a pipe, the exit code is the last command's. If `./main` crashes in `./main | sort`, the exit code is 0 and only stderr shows the crash. `hide_details=True` hides that from the student.
+- Only time and output are limited. Memory, processes and disk space aren't.
 
 ## What a failure does
 
@@ -44,6 +113,7 @@ Read the submission through `self.student_dir`, which is a fresh copy made for e
 |---|---|
 | An assertion fails | That test fails. The student sees the assertion's message. |
 | The student's code raises, or lacks a function or method the test uses | That test fails. The student sees the error and the lines of their own code. |
+| A student program runs too long, writes too much, is missing or doesn't compile | That test fails. The student sees what happened. |
 | `raise UngradableSubmissionError("...")` | The run stops. The student sees your message and is told to resubmit. |
 | `raise UngradableInstructorError("...")` | The run stops. The student is told it isn't their fault. |
 | Anything else, such as a bug in the test | The run stops. The student is told it isn't their fault. |
@@ -53,14 +123,14 @@ A run that stops shows a 0 on Gradescope with a message saying it isn't a grade.
 Three cases need care:
 
 - **A missing file, or a function that takes the wrong number of arguments, stops the run.** Check for it first and call `self.fail("...")` to fail only that test.
-- **A failure in `setUp` or `setUpClass` stops the run**, even a failed assertion.
+- **A failure in `setUp` or `setUpClass` stops the run**, even a failed assertion. A failed assertion there is treated as your mistake, even if it checks a student program.
 - **`except Exception` in a test also catches Crossgrade's own errors.** Put `except (UngradableError, CrossgradeError): raise` before it.
 
 `subTest`, skipped tests, expected failures and partial credit aren't supported yet. Using one stops the run.
 
 ## Run it locally
 
-You need Python 3.14. From the directory containing `platforms/`:
+You need Python 3.14 on Linux, macOS or WSL. From the directory containing `platforms/`:
 
 ```bash
 pip install /path/to/crossgrade
@@ -68,6 +138,8 @@ CROSSGRADE_GRADESCOPE_ROOT=fixtures/passing python -m crossgrade
 ```
 
 The variable names a directory with the submission in `submission/`. Crossgrade writes `results/results.json` next to it and leaves `submission/` alone. An editor's test button and `python -m unittest` don't work.
+
+A local run uses your own `PATH`, so your compilers are found. It doesn't isolate anything. Student programs run as you, and only the container run below tests the protection.
 
 | Variable | Meaning |
 |---|---|
@@ -89,7 +161,9 @@ docker run --rm \
   ghcr.io/you/your-autograder:v1 /autograder/run_autograder
 ```
 
-Install Python packages your tests need with `uv pip install --python /opt/crossgrade/bin/python <package>` in your Dockerfile. Push the image to a registry as a public image, then enter its name in the assignment's manual Docker configuration. The image contains your tests, so anyone who finds it can read them.
+Always build from `crossgrade-gradescope`. A run stops without grading if it isn't root or the `student` user is missing.
+
+Install Python packages your tests need with `uv pip install --python /opt/crossgrade/bin/python <package>` in your Dockerfile. Student programs can use them too. Push the image to a registry as a public image, then enter its name in the assignment's manual Docker configuration. The image contains your tests, so anyone who finds it can read them.
 
 To update an autograder, push the new image under the same tag. In our one check, in December 2026, the next submission used the new image without any change to the assignment's settings.
 

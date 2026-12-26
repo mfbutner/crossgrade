@@ -5,12 +5,12 @@ from typing import override
 
 from crossgrade.emit import EmitModel, Emitter
 from crossgrade.errors import CrossgradeError
-from crossgrade.messages import instructor_summary, student_message
+from crossgrade.messages import failure_text, instructor_summary, student_message
 from crossgrade.projection.common import denominate, sum_weighted
 from crossgrade.projection.models import PointsModel, TestResultWithPoints
 from crossgrade.projection.projection_set import ProjectionSet
 from crossgrade.projection.transform import start
-from crossgrade.result import Failure, Status, UngradableReason
+from crossgrade.result import Status, UngradableReason
 
 VISIBLE = "visible"
 HIDDEN = "hidden"
@@ -20,7 +20,7 @@ HIDDEN = "hidden"
 class GradescopeTestResult(TestResultWithPoints):
     visibility: str = VISIBLE
     output: str | None = None
-    """Replaces the text normally built from `failure`."""
+    """Replaces the text normally built from `failure` and `programs`."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -109,7 +109,10 @@ class GradescopeEmitter(Emitter[GradescopeModel, GSResults]):
                     max_score=_points(test.max_points, f"max_points on {test.name}"),
                     status=test.status,
                     visibility=test.visibility,
-                    output=_failure_text(test.failure) if test.output is None else test.output,
+                    output=(
+                        failure_text(test.failure, test.programs)
+                        if test.output is None else test.output
+                    ),
                 )
                 for test in model.tests
             ],
@@ -127,14 +130,6 @@ def _required(value: float | None, name: str) -> float:
 
 def _points(value: float | None, name: str) -> float:
     return round(_required(value, name), 2)
-
-
-def _failure_text(failure: Failure | None) -> str:
-    if failure is None:
-        return ""
-    if failure.exception_type == "AssertionError" and not failure.student_traceback:
-        return failure.message or "An assertion failed."
-    return f"{failure.student_traceback}{failure.exception_type}: {failure.message}"
 
 
 def _instructor_report(reason: UngradableReason, tests_run: int) -> str:

@@ -51,6 +51,7 @@ crossgrade/
   runner.py
   local.py
   isolation.py
+  programs.py
   diagnostics.py
   diff/
     request.py
@@ -188,6 +189,8 @@ Folding this into `results.json` instead was considered and rejected on PrairieL
 **`diff/`** holds everything about comparing expected output to a student's, split so that the parts with different reasons to change stay separable. `request.py` owns `DiffRequest`, the field a test assigns to ask for a diff (§4 "Diffing student output"). `engine.py` wraps `diff-match-patch`: the two-stage pipeline of line alignment via `diff_linesToChars`/`diff_main`/`diff_charsToLines` followed by character-level `diff_main` within each changed line pair, `diff_cleanupSemantic` on every diff produced, the per-request `Diff_Timeout`, and the elapsed-time check that marks a diff approximate when the budget was consumed. `model.py` holds the platform-neutral diff result the engine produces and `result.py` carries. `render.py` turns that model into HTML with visible whitespace glyphs, collapsible unchanged runs, and prev/next navigation, and Gradescope's `to_gradescope()` transform uses it; the PrairieLearn element renders the same model itself and does not call it. `trim.py` owns runaway-output trimming, which runs *before* diffing.
 
 **`isolation.py`** runs a command as a subprocess under the unprivileged `student` user. Tests reach it through two class methods on `CrossgradeTestCase`, `run_student_program` and `compile_student_program`. Both return a `ProgramResult` that retains the command, working directory, environment, stdin, exit code, stdout, stderr and whether it timed out, or raise a `StudentProgramError` that carries one. This is what the harness *offers* for running untrusted code behind a filesystem boundary. Instructor tests opt into it, nothing enforces its use, and its semantics are identical with or without the privilege drop, so local and deployed test code match. See §8.
+
+**`programs.py`** connects those methods to `isolation.py`. It records what each test ran, and what its class ran in `setUpClass`, as shortened `ProgramRun`s on the test's `TestCaseResult` (§8 "What the student sees").
 
 ### `adapters/`
 
@@ -1925,7 +1928,7 @@ def test_doubles(self):
 
 **The environment is built from scratch.** It has `PATH`, `HOME`, `USER` and a UTF-8 locale, plus whatever `env` adds. Nothing else is inherited, because Gradescope passes `run_autograder` its submission URLs and sometimes `BASIC_AUTH`. `PATH` is the harness's own with the course's Python first, so `python3` is 3.14 and a compiler added to `PATH` in a Dockerfile is found. Documentation should advise against `env=os.environ`, which exposes those values and sets `HOME` to `/root`. Pass single variables instead.
 
-**When a student process ends.** Once the process the test started exits or is stopped, the harness kills every process owned by `student`, repeating until none are left, and only then returns (ADR 0017). Killing the process group misses a process that has left it. It then checks the working copy, removes links that lead out of it and named pipes, and raises if it found any. Without the check, a test running as root could follow a student's link to a hidden test and print it, or wait forever on a pipe. Locally only the process group can be killed.
+**When a student process ends.** Once the process the test started exits or is stopped, the harness kills every process owned by `student`, repeating until none are left, and only then returns (ADR 0017). Killing the process group misses a process that has left it. Killing them one at a time can miss a program that keeps forking, so a helper running as `student` also calls `kill -1`, which ends them all at once. The harness then checks the working copy, removes links that lead out of it and named pipes, and raises if it found any. Without the check, a test running as root could follow a student's link to a hidden test and print it, or wait forever on a pipe. Locally only the process group can be killed.
 
 **What the student sees.** When a test fails, its output lists each student program that test ran (ADR 0018):
 
@@ -1949,6 +1952,8 @@ A C++ segmentation fault usually prints nothing. Documentation should recommend 
 - Before any test runs, the harness copies, rather than symlinks, the student's submission into a working directory `chown`'d to `student` at mode `700`. See "The working copy" below for where it lives and why it is a copy at all.
 - Everything else the student shouldn't touch, meaning test sources, `data.json`, `serverFilesCourse/`, harness code, and the results output path, is unreachable by `student` even if it tries to traverse out of its directory. See "Locking down everything else."
 - `isolation.py` starts every student process as `student`, with no Linux capabilities and with `no_new_privs` set, so setuid programs such as `su` gain nothing. Never through `os.setuid()` inside a still-shared process. The working directory defaults to the working copy.
+- `setpriv`, which gives up root, starts with an empty environment. `env` then sets the student process's variables. Otherwise a test that sets `LD_LIBRARY_PATH` or `LD_PRELOAD` would make root load a student's library.
+- `cwd` is checked as `student`. A locked directory only stops a process from entering it, so one started inside `/crossgrade/course` could read the tests there.
 - The harness alone writes `results.json`, after collecting output from the student subprocess. The student process has no write access to the results path, so it cannot fabricate or tamper with its own grade.
 - This applies identically across every platform, since every image we build has the same `student` user and layout, and runs the same harness against untrusted submissions.
 

@@ -9,7 +9,7 @@ import os
 import shutil
 import subprocess
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -39,10 +39,11 @@ PROJECTIONS = gradescope_standard(max_points=100)
 SUITE_HEADER = """
 import sys
 import unittest
+from pathlib import Path
 
 import crossgrade
 from crossgrade import (
-    CrossgradeError, CrossgradeTestCase, UngradableError,
+    CrossgradeError, CrossgradeTestCase, StudentProgramError, UngradableError,
     UngradableInstructorError, UngradableSubmissionError, weight,
 )
 
@@ -116,8 +117,10 @@ def snapshot(root: Path) -> dict[str, bytes]:
 class Grade(Protocol):
     def __call__(
         self, suite: str = "", *, student: str | None = None, course: Files = {},
-        submission: Files = {},
-    ) -> Outcome: ...
+        submission: Files = {}, prepare: Callable[[Path], object] | None = None,
+    ) -> Outcome:
+        """`prepare` is given the submission directory, to add what isn't plain text."""
+        ...
 
 
 def run_local(course: Path, root: Path, **env: str) -> subprocess.CompletedProcess[str]:
@@ -131,9 +134,14 @@ def run_local(course: Path, root: Path, **env: str) -> subprocess.CompletedProce
 
 
 def run_docker(course: Path, root: Path) -> subprocess.CompletedProcess[str]:
-    """Gradescope's documented local command, with the course mounted over the image's."""
+    """Gradescope's documented local command, with the course mounted over the image's.
+
+    The process limit keeps a fork storm away from the developer's machine. The
+    variables are ones Gradescope sets, which student processes must not see.
+    """
     return subprocess.run(
-        ["docker", "run", "--rm",
+        ["docker", "run", "--rm", "--pids-limit", "512",
+         "-e", "BASIC_AUTH=HARNESS_SECRET", "-e", "SUBMISSION_URL=HARNESS_SECRET",
          "-v", f"{root / 'submission'}:/autograder/submission",
          "-v", f"{root / 'results'}:/autograder/results",
          "-v", f"{course}:/crossgrade/course:ro",
@@ -151,15 +159,10 @@ def image() -> str:
     return IMAGE
 
 
-@pytest.fixture(params=["local", pytest.param("docker", marks=pytest.mark.docker)])
-def grade(request: pytest.FixtureRequest, tmp_path: Path) -> Grade:
-    where: str = request.param
-    if where == "docker":
-        request.getfixturevalue("image")
-
+def make_grade(where: str, tmp_path: Path) -> Grade:
     def run(
         suite: str = "", *, student: str | None = None, course: Files = {},
-        submission: Files = {},
+        submission: Files = {}, prepare: Callable[[Path], object] | None = None,
     ) -> Outcome:
         course_dir, root = tmp_path / "course", tmp_path / "root"
         for directory in (course_dir, root):
@@ -172,6 +175,10 @@ def grade(request: pytest.FixtureRequest, tmp_path: Path) -> Grade:
             "platforms/common/tests/test_suite.py": SUITE_HEADER + suite,
         } | dict(course))
         write_files(root / "submission", {"student.py": student} | dict(submission))
+        for path in (root / "submission").rglob("*"):
+            path.chmod(0o755)  # Crossgrade must remove this, as Gradescope does.
+        if prepare is not None:
+            prepare(root / "submission")
         before = snapshot(root / "submission")
 
         done = (run_docker if where == "docker" else run_local)(course_dir, root)
@@ -183,3 +190,17 @@ def grade(request: pytest.FixtureRequest, tmp_path: Path) -> Grade:
         return Outcome(done.returncode, done.stdout, json.loads(results_path.read_text()))
 
     return run
+
+
+@pytest.fixture(params=["local", pytest.param("docker", marks=pytest.mark.docker)])
+def grade(request: pytest.FixtureRequest, tmp_path: Path) -> Grade:
+    where: str = request.param
+    if where == "docker":
+        request.getfixturevalue("image")
+    return make_grade(where, tmp_path)
+
+
+@pytest.fixture
+def grade_in_docker(image: str, tmp_path: Path) -> Grade:
+    """For what only the container can show. Mark the test with `docker`."""
+    return make_grade("docker", tmp_path)

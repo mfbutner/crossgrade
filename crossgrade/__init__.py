@@ -2,11 +2,13 @@
 
 from crossgrade.errors import (
     CrossgradeError,
+    StudentProgramError,
     UngradableError,
     UngradableInstructorError,
     UngradableSubmissionError,
 )
 from crossgrade.platforms import GENERIC, GRADESCOPE, PRAIRIELEARN
+from crossgrade.result import ProgramResult
 from crossgrade.targets.gradescope import gradescope_standard
 from crossgrade.testcase import CrossgradeTestCase
 from crossgrade.weighting import weight
@@ -17,6 +19,8 @@ __all__ = [
     "PRAIRIELEARN",
     "CrossgradeError",
     "CrossgradeTestCase",
+    "ProgramResult",
+    "StudentProgramError",
     "UngradableError",
     "UngradableInstructorError",
     "UngradableSubmissionError",

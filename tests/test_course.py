@@ -177,7 +177,7 @@ def test_a_second_run_in_one_container_starts_clean(tmp_path: Path, image: str) 
     done = subprocess.run(
         ["docker", "run", "--rm", "-v", f"{course}:/crossgrade/course:ro", image, "bash", "-c",
          f"mkdir -p /autograder/submission /autograder/results && {run} && "
-         f"test -e /crossgrade/work/submission/a.out && {run}"],
+         f"test -e /student/submission/a.out && {run}"],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
     )
     assert done.returncode == 0, done.stdout

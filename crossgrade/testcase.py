@@ -2,12 +2,16 @@
 
 import sys
 import unittest
+from collections.abc import Mapping
 from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any, NoReturn, override
 
 from crossgrade.collector import Collector
 from crossgrade.errors import CrossgradeError
+from crossgrade.isolation import Command
+from crossgrade.programs import MAX_OUTPUT, ProgramRunner
+from crossgrade.result import ProgramResult
 
 _NOT_LAUNCHED = (
     "This suite must be run by Crossgrade, not by `python -m unittest` or an editor's "
@@ -17,28 +21,74 @@ _NOT_LAUNCHED = (
 )
 
 
-class _StudentDir:
-    """Reads the working copy's path, or explains why there isn't one."""
+class _Attached[T]:
+    """Reads something every test in a run shares, or explains why it isn't there."""
 
-    path: Path | None = None
+    value: T | None = None
 
-    def __get__(self, instance: object, owner: type | None = None) -> Path:
-        if self.path is None:
+    def __get__(self, instance: object, owner: type | None = None) -> T:
+        if self.value is None:
             raise CrossgradeError(_NOT_LAUNCHED)
-        return self.path
+        return self.value
 
 
-_student_dir = _StudentDir()
+_student_dir = _Attached[Path]()
+_programs = _Attached[ProgramRunner]()
 
 
-def attach_student_dir(path: Path) -> None:
-    """Make `path` the `student_dir` of every test in this run."""
-    _student_dir.path = path
+def attach(programs: ProgramRunner) -> None:
+    """Give every test in this run the working copy and a way to run commands in it."""
+    _student_dir.value = programs.student_dir
+    _programs.value = programs
 
 
 class CrossgradeTestCase(unittest.TestCase):
     student_dir = _student_dir
     """The absolute path of the working copy of the submission."""
+    _programs = _programs
+
+    @classmethod
+    def run_student_program(
+        cls, command: Command, *, shell: bool = False, stdin: str | Path = "",
+        timeout: float = 10, cwd: str | Path | None = None,
+        env: Mapping[str, str] | None = None, max_output: int = MAX_OUTPUT,
+        hide_details: bool = False,
+    ) -> ProgramResult:
+        """Run a command as the student and return what it did, even if it crashed.
+
+        `command` is a list, or a string that is split like a shell would. Wildcards,
+        pipes and redirects need `shell=True`. A `Path` given as `stdin` must be
+        absolute, and can be a file the student can't read. `cwd` is relative to the
+        working copy. `env` adds to a small default environment. `max_output` is a
+        number of bytes for each of stdout and stderr.
+
+        If the test fails, the student sees all of this and the output, unless
+        `hide_details` is true. Then they see only how it ended.
+
+        Raises `StudentProgramError` if it runs too long, writes too much, isn't there,
+        or leaves behind a link out of the working copy or a named pipe.
+        """
+        return cls._programs.run(
+            cls, command, shell=shell, stdin=stdin, timeout=timeout, cwd=cwd, env=env,
+            max_output=max_output, hide_details=hide_details, is_compile=False,
+        )
+
+    @classmethod
+    def compile_student_program(
+        cls, command: Command, *, shell: bool = False, stdin: str | Path = "",
+        timeout: float = 60, cwd: str | Path | None = None,
+        env: Mapping[str, str] | None = None, max_output: int = MAX_OUTPUT,
+        hide_details: bool = False,
+    ) -> ProgramResult:
+        """Run any compiler as the student. The same as `run_student_program`, except
+        that a nonzero exit code raises `StudentProgramError` with the compiler's output.
+
+        The student always sees that output, even if `hide_details` is true.
+        """
+        return cls._programs.run(
+            cls, command, shell=shell, stdin=stdin, timeout=timeout, cwd=cwd, env=env,
+            max_output=max_output, hide_details=hide_details, is_compile=True,
+        )
 
     @property
     def cur_test(self) -> NoReturn:

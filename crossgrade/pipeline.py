@@ -10,11 +10,12 @@ from crossgrade.attribution import Attributor
 from crossgrade.collector import Collector
 from crossgrade.course import Course
 from crossgrade.log import InstructorLog
+from crossgrade.programs import ProgramRunner
 from crossgrade.projection.models import DataModel
 from crossgrade.projection.projection_set import ProjectionSet
 from crossgrade.result import RunResult
 from crossgrade.targets.gradescope import GradescopeEmitter
-from crossgrade.testcase import attach_student_dir
+from crossgrade.testcase import attach
 from crossgrade.weighting import resolve_weights
 
 # This module catches BaseException throughout, because student code can raise
@@ -47,15 +48,21 @@ def _run(
     collector: Collector | None = None
     phase = "working copy"
     try:
-        with adapter.working_copy() as student_dir:
-            attributor = Attributor(student_dir)
+        with adapter.working_copy() as isolation:
+            attributor = Attributor(isolation.student_dir)
             # Exceptions are described in here, while the student's files exist.
             try:
-                attach_student_dir(student_dir)
+                if not isolation.is_enforced:
+                    log.write(
+                        "Isolation is off, because this is a local run. Student programs "
+                        "run as you and can read anything you can."
+                    )
+                programs = ProgramRunner(isolation, log)
+                attach(programs)
                 phase = "import"
                 tests = course.load_tests()
                 phase = "weights"
-                collector = Collector(resolve_weights(tests), attributor, log)
+                collector = Collector(resolve_weights(tests), attributor, log, programs)
                 phase = "run"
                 unittest.TestSuite(tests).run(collector)
                 return collector.run_result(), attributor

@@ -9,6 +9,8 @@ from typing import Any, override
 from crossgrade.attribution import Attributor, full_traceback
 from crossgrade.errors import CrossgradeError, UngradableError
 from crossgrade.log import InstructorLog
+from crossgrade.messages import describe_programs
+from crossgrade.programs import ProgramRunner
 from crossgrade.result import (
     Failure,
     RunResult,
@@ -25,11 +27,13 @@ type ExcInfo = (
 class Collector(unittest.TestResult):
     def __init__(
         self, weights: Mapping[str, float], attributor: Attributor, log: InstructorLog,
+        programs: ProgramRunner | None = None,
     ) -> None:
         super().__init__()
         self._weights = weights
         self._attributor = attributor
         self._log = log
+        self._programs = programs
         self._tests: list[TestCaseResult] = []
         self._reason: UngradableReason | None = None
         # The running test's outcome. `None` until unittest reports one.
@@ -52,6 +56,8 @@ class Collector(unittest.TestResult):
         super().startTest(test)
         self._status = None
         self._failure = None
+        if self._programs is not None:
+            self._programs.start_test(type(test))
         self._log.write(f"Running {test.id()}")
 
     @override
@@ -81,6 +87,11 @@ class Collector(unittest.TestResult):
     @override
     def stopTest(self, test: unittest.TestCase) -> None:
         super().stopTest(test)
+        programs = self._programs.finish_test() if self._programs is not None else ()
+        if self._status is not Status.PASSED or self._reason is not None:
+            own = [program for program in programs if not program.before_tests]
+            if own:  # The others were logged when they ran.
+                self._log.write(describe_programs(own, for_instructor=True))
         # A test that stopped the run didn't finish, so it has no result.
         if self._status is None or self._reason is not None:
             return
@@ -91,6 +102,7 @@ class Collector(unittest.TestResult):
             score=1.0 if self._status is Status.PASSED else 0.0,
             status=self._status,
             failure=self._failure,
+            programs=programs,
         ))
 
     def _raised(self, test: unittest.TestCase, err: ExcInfo) -> None:

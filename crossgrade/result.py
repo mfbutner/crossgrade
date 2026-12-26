@@ -1,7 +1,9 @@
 """What happened in a run, before any totalling."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import Path
 
 
 class Status(StrEnum):
@@ -13,6 +15,57 @@ class Fault(StrEnum):
     SUBMISSION = "submission"
     INSTRUCTOR = "instructor"
     HARNESS = "harness"
+
+
+@dataclass(frozen=True, kw_only=True)
+class ProgramResult:
+    """Everything a test can learn about a command it ran as the student."""
+
+    command: str | tuple[str, ...]
+    cwd: Path
+    env: Mapping[str, str]
+    """The process's whole environment, not only what the test added."""
+    stdin: str
+    exit_code: int
+    """Negative if a signal ended the process, such as -11 for a segmentation fault."""
+    timed_out: bool
+    stdout_bytes: bytes
+    stderr_bytes: bytes
+
+    @property
+    def stdout(self) -> str:
+        """The output as text, with U+FFFD in place of invalid UTF-8."""
+        return self.stdout_bytes.decode(errors="replace")
+
+    @property
+    def stderr(self) -> str:
+        """The error output as text, with U+FFFD in place of invalid UTF-8."""
+        return self.stderr_bytes.decode(errors="replace")
+
+
+@dataclass(frozen=True, kw_only=True)
+class ProgramRun:
+    """What people are told about one command run as the student.
+
+    The text is already shortened, so keeping one for every command a suite runs
+    doesn't use much memory. Check `hide_details` before showing a student anything
+    except `ending`.
+    """
+
+    command: str
+    directory: str | None
+    """Where it started, or `None` for the top of the working copy."""
+    added_env: str
+    stdin: str
+    stdout: str
+    stderr: str
+    ending: str
+    """Such as "crashed: segmentation fault"."""
+    hide_details: bool
+    is_compile: bool
+    before_tests: bool = False
+    """Whether the test's class ran it in `setUpClass`."""
+    instructor_note: str = ""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -33,6 +86,9 @@ class TestCaseResult:
     """The fraction of this test's weight that was earned."""
     status: Status
     failure: Failure | None = None
+    programs: tuple[ProgramRun, ...] = ()
+    """The student programs this test's class ran in `setUpClass`, then the test's own.
+    Compiling is included only when it failed."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -47,6 +103,8 @@ class UngradableReason:
     error_type: str
     message: str
     traceback: str
+    program: ProgramRun | None = None
+    """The student program that stopped the run, if one did."""
 
 
 @dataclass(frozen=True, kw_only=True)
