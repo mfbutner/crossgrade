@@ -1,0 +1,6 @@
+#!/bin/sh
+# A fixed, neutral directory, so a relative path in a test fails the same way everywhere.
+cd /crossgrade || exit 1
+export CROSSGRADE_PLATFORM=gradescope
+export CROSSGRADE_TESTS_DIR=/crossgrade/course
+exec /opt/crossgrade/bin/python -m crossgrade

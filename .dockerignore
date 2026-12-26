@@ -1,0 +1,7 @@
+*
+!crossgrade
+!docker
+!pyproject.toml
+!README.md
+!LICENSE
+**/__pycache__

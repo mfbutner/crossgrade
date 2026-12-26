@@ -1,0 +1,37 @@
+[project]
+name = "crossgrade"
+version = "0.1.0"
+description = "Run an instructor's test suite against a submission and report to the platform that launched it."
+readme = "README.md"
+requires-python = ">=3.14"
+license = { file = "LICENSE" }
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "pyright==1.1.411",
+    "pytest>=9",
+    "pytest-xdist>=3.8",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["crossgrade"]
+
+[tool.hatch.build.targets.sdist]
+include = ["crossgrade"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["docker: runs in the built Gradescope image (needs Docker)"]
+# Run the container tests with `pytest -m docker`, or everything with `pytest -m ""`.
+addopts = "-m 'not docker'"
+
+[tool.pyright]
+include = ["crossgrade", "tests", "examples"]
+exclude = ["examples/**/fixtures"]
+typeCheckingMode = "strict"
+pythonVersion = "3.14"

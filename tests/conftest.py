@@ -1,0 +1,177 @@
+"""Run the real `python -m crossgrade` command on a small course and a submission.
+
+Every test that uses `grade` runs twice, once locally and once in the built
+Gradescope image, against the same expected results.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Protocol
+
+import pytest
+
+REPO = Path(__file__).parent.parent
+IMAGE = "crossgrade-gradescope:test"
+
+DECLARATION = """
+from enum import StrEnum
+
+import crossgrade
+
+
+class Platforms(StrEnum):
+    GRADESCOPE = crossgrade.GRADESCOPE
+"""
+
+PROJECTIONS = """
+from crossgrade import gradescope_standard
+
+PROJECTIONS = gradescope_standard(max_points=100)
+"""
+
+# Makes `import student` work inside a test body, the way a course does it.
+SUITE_HEADER = """
+import sys
+import unittest
+
+import crossgrade
+from crossgrade import (
+    CrossgradeError, CrossgradeTestCase, UngradableError,
+    UngradableInstructorError, UngradableSubmissionError, weight,
+)
+
+
+class StudentTestCase(CrossgradeTestCase):
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(cls.student_dir))
+
+"""
+
+type Files = Mapping[str, str | None]
+
+
+@dataclass
+class Outcome:
+    exit_code: int
+    stdout: str
+    results: dict[str, Any]
+
+    @property
+    def tests(self) -> list[dict[str, Any]]:
+        return self.results["tests"]
+
+    def test(self, name: str) -> dict[str, Any]:
+        (match,) = [test for test in self.tests if test["name"] == name]
+        return match
+
+    def assert_graded(self, score: float) -> None:
+        assert self.exit_code == 0
+        assert self.results["score"] == score, self.stdout
+        assert self.results["output"] == ""
+        assert {test["visibility"] for test in self.tests} == {"visible"}
+
+    def assert_ungradable(self, *instructor_sees: str) -> None:
+        """A zero, a visible message, and nothing else the student can see."""
+        assert self.exit_code == 0, self.stdout
+        assert self.results["score"] == 0
+        assert self.results["visibility"] == "visible"
+        assert self.results["stdout_visibility"] == "hidden"
+        assert "not a grade" in self.results["output"]
+        for test in self.tests:
+            assert (test["score"], test["max_score"]) == (0, 0)
+            assert test["visibility"] == "hidden"
+        for text in instructor_sees:
+            assert text in self.tests[0]["output"]
+            assert text in self.stdout
+
+    def assert_instructor_fault(self, *instructor_sees: str) -> None:
+        self.assert_ungradable(*instructor_sees)
+        assert "not caused by your submission" in self.results["output"]
+        assert "resubmit" not in self.results["output"]
+
+    def assert_submission_fault(self, *instructor_sees: str) -> None:
+        self.assert_ungradable(*instructor_sees)
+        assert "resubmit" in self.results["output"]
+
+
+def write_files(root: Path, files: Files) -> None:
+    for name, content in files.items():
+        if content is not None:
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content)
+
+
+class Grade(Protocol):
+    def __call__(
+        self, suite: str = "", *, student: str | None = None, course: Files = {},
+    ) -> Outcome: ...
+
+
+def run_local(course: Path, root: Path, **env: str) -> subprocess.CompletedProcess[str]:
+    clean = {k: v for k, v in os.environ.items() if not k.startswith("CROSSGRADE_")}
+    return subprocess.run(
+        [sys.executable, "-m", "crossgrade"],
+        cwd=course,
+        env=clean | {"CROSSGRADE_GRADESCOPE_ROOT": str(root)} | env,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60,
+    )
+
+
+def run_docker(course: Path, root: Path) -> subprocess.CompletedProcess[str]:
+    """Gradescope's documented local command, with the course mounted over the image's."""
+    return subprocess.run(
+        ["docker", "run", "--rm",
+         "-v", f"{root / 'submission'}:/autograder/submission",
+         "-v", f"{root / 'results'}:/autograder/results",
+         "-v", f"{course}:/crossgrade/course:ro",
+         IMAGE, "/autograder/run_autograder"],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120,
+    )
+
+
+@pytest.fixture(scope="session")
+def image() -> str:
+    subprocess.run(
+        ["docker", "build", "-q", "-t", IMAGE, "-f", "docker/gradescope/Dockerfile", "."],
+        cwd=REPO, check=True,
+    )
+    return IMAGE
+
+
+@pytest.fixture(params=["local", pytest.param("docker", marks=pytest.mark.docker)])
+def grade(request: pytest.FixtureRequest, tmp_path: Path) -> Grade:
+    where: str = request.param
+    if where == "docker":
+        request.getfixturevalue("image")
+
+    def run(suite: str = "", *, student: str | None = None, course: Files = {}) -> Outcome:
+        course_dir, root = tmp_path / "course", tmp_path / "root"
+        for directory in (course_dir, root):
+            shutil.rmtree(directory, ignore_errors=True)
+        (root / "submission").mkdir(parents=True)
+        (root / "results").mkdir()
+        write_files(course_dir, {
+            "platforms/__init__.py": DECLARATION,
+            "platforms/gradescope/projections.py": PROJECTIONS,
+            "platforms/common/tests/test_suite.py": SUITE_HEADER + suite,
+        } | dict(course))
+        write_files(root / "submission", {"student.py": student})
+        before = {p.name: p.read_bytes() for p in (root / "submission").iterdir()}
+
+        done = (run_docker if where == "docker" else run_local)(course_dir, root)
+
+        after = {p.name: p.read_bytes() for p in (root / "submission").iterdir()}
+        assert after == before, "the submission the platform supplied was modified"
+        results_path = root / "results" / "results.json"
+        assert results_path.exists(), done.stdout
+        return Outcome(done.returncode, done.stdout, json.loads(results_path.read_text()))
+
+    return run
