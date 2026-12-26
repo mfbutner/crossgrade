@@ -91,6 +91,8 @@ docker run --rm \
 
 Install Python packages your tests need with `uv pip install --python /opt/crossgrade/bin/python <package>` in your Dockerfile. Push the image to a registry as a public image, then enter its name in the assignment's manual Docker configuration. The image contains your tests, so anyone who finds it can read them.
 
+To update an autograder, push the new image under the same tag. In our one check, in December 2026, the next submission used the new image without any change to the assignment's settings.
+
 ## Work on Crossgrade
 
 ```bash
