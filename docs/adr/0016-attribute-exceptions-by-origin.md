@@ -6,6 +6,8 @@ Inside a test body, a failed assertion or an exception with student code in its 
 
 Student code counts as being in the traceback when a frame comes from the working copy, or when the exception itself points there: a `SyntaxError`'s `filename`, an `ImportError`'s `path`, or an `AttributeError` whose `obj` is a module from the working copy, a class defined in one, or an instance of such a class. The last two cover a student who misnames a required function or method. Python raises those exceptions from the test's own line, so there is no student frame to find.
 
+A `StudentProgramError` also counts as student code in the traceback. The harness raises it when a student process times out, writes too much output, is missing from the working copy, leaves a link out of the working copy, or fails to compile. No student frame exists, because the student's code ran in another process. Without this rule, a timeout in `setUpClass` would be reported as a bug in Crossgrade. A crash or a nonzero exit raises nothing, because only the test knows whether it was expected.
+
 A halt is attributed in this order:
 
 1. `UngradableSubmissionError` or `UngradableInstructorError`, if raised, states the fault.
@@ -21,7 +23,9 @@ A halt is attributed in this order:
 
 ## Consequences
 
-- An instructor who checks compilation in `setUpClass` must raise `UngradableSubmissionError` for the student to be told to fix it.
+- `compile_student_program` in `setUpClass` stops the run as a submission fault, and in a test body it fails only that test. An instructor who checks compilation some other way in `setUpClass` must raise `UngradableSubmissionError` for the student to be told to fix it.
+- A submission with several executables that compiles them in `setUpClass` isn't graded at all if one fails. Compiling in each test that needs an executable avoids this.
+- A command that doesn't exist outside the working copy is a `CrossgradeError`, so it is an instructor fault. Inside a shell it is only exit code 127, which looks like the student's failure.
 - An instructor who mistypes the name of a student's function or method fails that test for every student instead of halting the run. Running a passing fixture catches this.
 - A missing submission file, or a student function that takes the wrong number of arguments, leaves nothing pointing at the working copy. Both halt the run as an instructor fault unless the test checks first and calls `self.fail()`.
 - A broad `except Exception` in a test can swallow `UngradableError`. Documentation tells instructors to re-raise it first.

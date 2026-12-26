@@ -44,8 +44,15 @@ The student's work being graded. Never the record of results about it.
 The one set of run-wide values a course's tests write during a run, reported alongside the individual test results.
 _Avoid_: Submission (for this record), submission data
 
+**Student program**:
+What the student submitted, once it is running. Never the instructor's tests, which are always called tests.
+_Avoid_: Program (unqualified)
+
+**Student process**:
+Any process the harness starts on a test's behalf with the student's restricted access. This includes the student program, and also a compiler working on the student's files.
+
 **Working copy**:
-The copy of the submission that tests and the student's program use during a run. It is distinct from the directory the platform supplied.
+The copy of the submission that tests and student processes use during a run. It is distinct from the directory the platform supplied.
 _Avoid_: Submission root, submission directory
 
 **Fixture**:
