@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Ignores the submission and copies a fixed result into place.
+set -euo pipefail
+echo "PROBE_HIDDEN_STDOUT: an instructor should see this line, and a student should not."
+mkdir -p /autograder/results
+cp /probe/results.json /autograder/results/results.json

@@ -1,0 +1,16 @@
+{
+  "score": 7,
+  "output": "PROBE_OUTPUT: Gradescope pulled and ran the ghcr.io image.",
+  "visibility": "visible",
+  "stdout_visibility": "hidden",
+  "tests": [
+    {
+      "name": "Visible probe test",
+      "score": 7,
+      "max_score": 10,
+      "status": "failed",
+      "output": "PROBE_VISIBLE_TEST: everyone should see this.",
+      "visibility": "visible"
+    }
+  ]
+}
