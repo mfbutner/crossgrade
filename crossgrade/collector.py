@@ -86,7 +86,7 @@ class Collector(unittest.TestResult):
             return
         self._log.write(f"  {self._status}")
         self._tests.append(TestCaseResult(
-            name=test.id().rpartition(".")[2],
+            name=method_name(test),
             weight=self._weights[test.id()],
             score=1.0 if self._status is Status.PASSED else 0.0,
             status=self._status,
@@ -116,6 +116,10 @@ class Collector(unittest.TestResult):
         self.halt(CrossgradeError(message), phase=_phase(test), where=test.id())
 
 
+def method_name(test: unittest.TestCase) -> str:
+    return test.id().rpartition(".")[2]
+
+
 def _body_code(test: Any) -> list[CodeType]:
     """The code of a test's own method, without the wrappers around it.
 
@@ -124,7 +128,7 @@ def _body_code(test: Any) -> list[CodeType]:
     """
     if not isinstance(test, unittest.TestCase):
         return []  # A placeholder for setUpClass and similar hooks.
-    method = getattr(test, test.id().rpartition(".")[2], None)
+    method = getattr(test, method_name(test), None)
     if isinstance(method, MethodType):
         method = method.__func__
     body = inspect.unwrap(method) if callable(method) else None

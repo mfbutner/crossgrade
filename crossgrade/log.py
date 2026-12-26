@@ -4,7 +4,8 @@ import os
 import sys
 from contextlib import suppress
 
-from crossgrade.result import Fault, UngradableReason
+from crossgrade.messages import instructor_summary
+from crossgrade.result import UngradableReason
 
 
 class InstructorLog:
@@ -26,14 +27,5 @@ class InstructorLog:
     def ungradable(self, reason: UngradableReason) -> None:
         self.write(
             "\nUNGRADABLE: this run stopped without producing a grade.\n"
-            f"Fault: {reason.fault}\nPhase: {reason.phase}\nWhere: {reason.where}\n"
+            f"{instructor_summary(reason)}\n{reason.traceback}"
         )
-        if reason.fault is Fault.HARNESS:
-            self.write(HARNESS_BUG)
-        self.write(reason.traceback)
-
-
-HARNESS_BUG = (
-    "This looks like a bug in Crossgrade. Please report it at "
-    "https://github.com/mfbutner/crossgrade/issues."
-)

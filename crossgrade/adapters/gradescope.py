@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from crossgrade.errors import CrossgradeError
-from crossgrade.messages import student_message
+from crossgrade.messages import instructor_summary, student_message
 from crossgrade.platforms import GRADESCOPE
 from crossgrade.result import UngradableReason
 
@@ -88,8 +88,7 @@ class GradescopeAdapter:
                     "status": "failed",
                     "visibility": "hidden",
                     "output": (
-                        f"Fault: {reason.fault}\nPhase: {reason.phase}\n"
-                        f"Where: {reason.where}\n\n"
+                        f"{instructor_summary(reason)}\n"
                         f"{reason.error_type}: {reason.message}\n\n{reason.traceback}"
                     ),
                 }],

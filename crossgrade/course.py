@@ -1,6 +1,7 @@
 """Loads a course's `platforms/` package (ADR 0011)."""
 
 import importlib
+import inspect
 import sys
 import unittest
 from collections.abc import Iterator
@@ -8,6 +9,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, cast
 
+from crossgrade.collector import method_name
 from crossgrade.errors import CrossgradeError
 from crossgrade.projection.projection_set import ProjectionSet
 from crossgrade.testcase import CrossgradeTestCase
@@ -110,6 +112,7 @@ class Course:
                     f"{test.id()} must be a method of a CrossgradeTestCase subclass, "
                     f"but its class is a {type(test).__mro__[1].__name__}."
                 )
+            _check_body_runs(test)
             yield test
 
 
@@ -119,3 +122,18 @@ def _flatten(suite: unittest.TestSuite) -> Iterator[unittest.TestCase]:
             yield from _flatten(item)
         else:
             yield item
+
+
+def _check_body_runs(test: CrossgradeTestCase) -> None:
+    """Reject a test that would pass because calling it doesn't run its body."""
+    method = getattr(test, method_name(test))
+    is_awaited = isinstance(test, unittest.IsolatedAsyncioTestCase)
+    if inspect.iscoroutinefunction(method) and not is_awaited:
+        raise CrossgradeError(
+            f"{test.id()} is async, so its body would never run. Add "
+            "unittest.IsolatedAsyncioTestCase to its class's bases, after CrossgradeTestCase."
+        )
+    if inspect.isgeneratorfunction(method) or inspect.isasyncgenfunction(method):
+        raise CrossgradeError(
+            f"{test.id()} contains a yield, so its body would never run."
+        )

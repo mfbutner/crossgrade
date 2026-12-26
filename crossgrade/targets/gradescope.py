@@ -5,13 +5,12 @@ from typing import override
 
 from crossgrade.emit import EmitModel, Emitter
 from crossgrade.errors import CrossgradeError
-from crossgrade.log import HARNESS_BUG
-from crossgrade.messages import student_message
+from crossgrade.messages import instructor_summary, student_message
 from crossgrade.projection.common import denominate, sum_weighted
 from crossgrade.projection.models import PointsModel, TestResultWithPoints
 from crossgrade.projection.projection_set import ProjectionSet
 from crossgrade.projection.transform import start
-from crossgrade.result import Failure, Fault, Status, UngradableReason
+from crossgrade.result import Failure, Status, UngradableReason
 
 VISIBLE = "visible"
 HIDDEN = "hidden"
@@ -139,13 +138,9 @@ def _failure_text(failure: Failure | None) -> str:
 
 
 def _instructor_report(reason: UngradableReason, tests_run: int) -> str:
-    bug = f"{HARNESS_BUG}\n" if reason.fault is Fault.HARNESS else ""
     return (
-        f"Fault: {reason.fault}\n"
-        f"Phase: {reason.phase}\n"
-        f"Where: {reason.where}\n"
-        f"Tests that ran: {tests_run}\n"
-        f"{bug}\n"
+        f"{instructor_summary(reason)}"
+        f"Tests that ran: {tests_run}\n\n"
         f"{reason.error_type}: {reason.message}\n\n"
         f"{reason.traceback}"
     )

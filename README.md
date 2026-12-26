@@ -50,9 +50,10 @@ Read the submission through `self.student_dir`, which is a fresh copy made for e
 
 A run that stops shows a 0 on Gradescope with a message saying it isn't a grade. A hidden test entry and the autograder output give you the full traceback.
 
-Three cases need care:
+Four cases need care:
 
 - **A missing file, or a function that takes the wrong number of arguments, stops the run.** Check for it first and call `self.fail("...")` to fail only that test.
+- **A missing method stops the run too.** Only a missing module-level function counts as the student's. Check with `hasattr` first.
 - **A failure in `setUp` or `setUpClass` stops the run**, even a failed assertion.
 - **`except Exception` in a test also catches Crossgrade's own errors.** Put `except (UngradableError, CrossgradeError): raise` before it.
 

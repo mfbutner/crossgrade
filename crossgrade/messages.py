@@ -1,4 +1,4 @@
-"""What a student is told about a run that couldn't be graded."""
+"""What people are told about a run that couldn't be graded."""
 
 from crossgrade.result import Fault, UngradableReason
 
@@ -23,3 +23,14 @@ def student_message(reason: UngradableReason) -> str:
         "Please fix this and resubmit. If you believe your code is correct, contact your "
         "instructor."
     )
+
+
+def instructor_summary(reason: UngradableReason) -> str:
+    """Where a run stopped and whose fault it was, one fact per line."""
+    summary = f"Fault: {reason.fault}\nPhase: {reason.phase}\nWhere: {reason.where}\n"
+    if reason.fault is Fault.HARNESS:
+        summary += (
+            "This looks like a bug in Crossgrade. Please report it at "
+            "https://github.com/mfbutner/crossgrade/issues.\n"
+        )
+    return summary

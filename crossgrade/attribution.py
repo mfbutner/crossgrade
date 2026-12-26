@@ -1,6 +1,7 @@
 """Whose code an exception came from, and what to say about it (ADR 0016)."""
 
 import os
+import sys
 import sysconfig
 import traceback
 from collections.abc import Iterator
@@ -59,7 +60,11 @@ class Attributor:
         """Describe a failed test using only what the student may see."""
         student = [p for p in self._places(exc) if p.origin is _Origin.STUDENT]
         frames = traceback.StackSummary.from_list([
-            traceback.FrameSummary(place.path, place.line, place.name)
+            traceback.FrameSummary(
+                place.path, place.line, place.name,
+                # A submission can link to a test file. Don't show what's in it.
+                line=None if self._is_in_working_copy(Path(place.path).resolve()) else "",
+            )
             for place in student
         ])
         root = f'File "{self._student_dir}{os.sep}'
@@ -110,31 +115,39 @@ class Attributor:
     def _places(self, exc: BaseException) -> Iterator[_Place]:
         for frame, line in traceback.walk_tb(exc.__traceback__):
             code = frame.f_code
-            yield _Place(self._origin(code.co_filename), os.path.abspath(code.co_filename),
+            yield _Place(self._origin(code.co_filename), _absolute(code.co_filename),
                          line, code.co_qualname, code)
         # A file that doesn't parse never runs, so it leaves no frame.
         if isinstance(exc, SyntaxError) and isinstance(exc.filename, str):
-            yield _Place(self._origin(exc.filename), os.path.abspath(exc.filename),
+            yield _Place(self._origin(exc.filename), _absolute(exc.filename),
                          exc.lineno, "<module>")
 
     def _points_at_student_module(self, exc: BaseException) -> bool:
         """A misnamed function raises from the test's own line, leaving no student frame."""
-        path: object = None
+        module: object = None
         if isinstance(exc, ImportError):
-            path = exc.path
-        elif isinstance(exc, AttributeError) and isinstance(exc.obj, ModuleType):
-            path = vars(exc.obj).get("__file__")
-        return isinstance(path, str) and self._origin(path) is _Origin.STUDENT
+            if exc.path is not None:
+                return self._origin(exc.path) is _Origin.STUDENT
+            module = sys.modules.get(exc.name or "")
+        elif isinstance(exc, AttributeError):
+            module = exc.obj
+        if not isinstance(module, ModuleType):
+            return False
+        # A package without an __init__.py has directories but no file.
+        paths = [vars(module).get("__file__"), *vars(module).get("__path__", ())]
+        return any(
+            isinstance(path, str) and self._origin(path) is _Origin.STUDENT for path in paths
+        )
 
     def _origin(self, filename: str) -> _Origin:
         if filename.startswith("<"):  # such as <frozen importlib._bootstrap> or <string>
             return _Origin.LIBRARY
         # Check the unresolved path too, since a submission may contain symlinks.
-        named = Path(os.path.abspath(filename))
+        named = Path(_absolute(filename))
+        if not named.is_absolute():
+            return _Origin.LIBRARY
         path = named.resolve()
-        if self._student_dir and (
-            named.is_relative_to(self._student_dir) or path.is_relative_to(self._student_dir)
-        ):
+        if self._is_in_working_copy(named) or self._is_in_working_copy(path):
             return _Origin.STUDENT
         if path.is_relative_to(_HARNESS_DIR):
             return _Origin.HARNESS
@@ -143,6 +156,16 @@ class Attributor:
         ):
             return _Origin.LIBRARY
         return _Origin.COURSE
+
+    def _is_in_working_copy(self, path: Path) -> bool:
+        return self._student_dir is not None and path.is_relative_to(self._student_dir)
+
+
+def _absolute(filename: str) -> str:
+    try:
+        return os.path.abspath(filename)
+    except OSError:  # Student code deleted the current directory.
+        return filename
 
 
 def message_of(exc: BaseException) -> str:

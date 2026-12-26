@@ -162,3 +162,37 @@ class TestShared(CrossgradeTestCase):
     outcome.assert_graded(100)
     assert [test["name"] for test in outcome.tests] == [
         "test_shared", "test_nested", "test_gradescope_only"]
+
+
+def test_a_test_collected_twice_stops_the_run(grade: Grade) -> None:
+    # Its weight would be checked once and earned twice, for a score of 150.
+    outcome = grade("""
+class TestShared(CrossgradeTestCase):
+    @weight(0.5)
+    def test_a(self): pass
+""", course={"platforms/gradescope/tests/test_gs.py": """
+from platforms.common.tests.test_suite import TestShared
+
+class TestExtra(TestShared): pass
+"""})
+    outcome.assert_instructor_fault("more than once", "TestShared.test_a")
+
+
+@pytest.mark.parametrize("test", [
+    "async def test_a(self): self.fail()",
+    "def test_a(self): yield self.fail()",
+    "async def test_a(self): yield self.fail()",
+])
+def test_a_test_whose_body_would_never_run_stops_the_run(grade: Grade, test: str) -> None:
+    grade(f"""
+class TestNeverRuns(CrossgradeTestCase):
+    {test}
+""").assert_instructor_fault("TestNeverRuns.test_a", "never run")
+
+
+def test_an_async_test_case_works(grade: Grade) -> None:
+    grade("""
+class TestAsync(CrossgradeTestCase, unittest.IsolatedAsyncioTestCase):
+    async def test_a(self): self.fail("wrong")
+    async def test_b(self): pass
+""").assert_graded(50)

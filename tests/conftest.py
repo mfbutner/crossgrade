@@ -109,9 +109,14 @@ def write_files(root: Path, files: Files) -> None:
             path.write_text(content)
 
 
+def snapshot(root: Path) -> dict[str, bytes]:
+    return {str(path): path.read_bytes() for path in root.rglob("*") if path.is_file()}
+
+
 class Grade(Protocol):
     def __call__(
         self, suite: str = "", *, student: str | None = None, course: Files = {},
+        submission: Files = {},
     ) -> Outcome: ...
 
 
@@ -152,7 +157,10 @@ def grade(request: pytest.FixtureRequest, tmp_path: Path) -> Grade:
     if where == "docker":
         request.getfixturevalue("image")
 
-    def run(suite: str = "", *, student: str | None = None, course: Files = {}) -> Outcome:
+    def run(
+        suite: str = "", *, student: str | None = None, course: Files = {},
+        submission: Files = {},
+    ) -> Outcome:
         course_dir, root = tmp_path / "course", tmp_path / "root"
         for directory in (course_dir, root):
             shutil.rmtree(directory, ignore_errors=True)
@@ -163,12 +171,12 @@ def grade(request: pytest.FixtureRequest, tmp_path: Path) -> Grade:
             "platforms/gradescope/projections.py": PROJECTIONS,
             "platforms/common/tests/test_suite.py": SUITE_HEADER + suite,
         } | dict(course))
-        write_files(root / "submission", {"student.py": student})
-        before = {p.name: p.read_bytes() for p in (root / "submission").iterdir()}
+        write_files(root / "submission", {"student.py": student} | dict(submission))
+        before = snapshot(root / "submission")
 
         done = (run_docker if where == "docker" else run_local)(course_dir, root)
 
-        after = {p.name: p.read_bytes() for p in (root / "submission").iterdir()}
+        after = snapshot(root / "submission")
         assert after == before, "the submission the platform supplied was modified"
         results_path = root / "results" / "results.json"
         assert results_path.exists(), done.stdout

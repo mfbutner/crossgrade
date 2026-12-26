@@ -292,3 +292,60 @@ class TestEnvironment(StudentTestCase):
     )
     outcome.assert_instructor_fault("the reference binary is missing")
     assert "reference binary" not in outcome.results["output"]
+
+
+@pytest.mark.parametrize("lookup", [
+    "import package; package.solve", "from package import solve",
+])
+def test_a_misnamed_function_in_a_package_without_an_init_file(
+    grade: Grade, lookup: str,
+) -> None:
+    grade(f"""
+class TestPackage(StudentTestCase):
+    def test_a(self):
+        {lookup}
+    def test_b(self): pass
+""", submission={"package/part.py": ""}).assert_graded(50)
+
+
+def test_a_deleted_working_directory_still_produces_a_result(grade: Grade) -> None:
+    grade(
+        """
+class TestGone(StudentTestCase):
+    def test_a(self):
+        import student
+        student.run()
+    def test_b(self): pass
+""",
+        student="""
+import os, tempfile
+def run():
+    with tempfile.TemporaryDirectory() as directory:
+        os.chdir(directory)
+    exec(compile("1 / 0", "generated.py", "exec"))
+""",
+    ).assert_graded(50)
+
+
+def test_a_link_to_a_test_file_does_not_show_its_source(grade: Grade) -> None:
+    outcome = grade(
+        """
+import os
+
+class TestLink(StudentTestCase):
+    def test_a(self):
+        os.symlink(__file__, self.student_dir / "leak.py")
+        import student
+        student.run()
+
+def helper(): raise ValueError("SECRET" + "_ANSWER")
+""",
+        student="""
+def run():
+    import leak
+    leak.helper()
+""",
+    )
+    output = outcome.test("test_a")["output"]
+    assert "leak.helper()" in output
+    assert '"SECRET" +' not in output

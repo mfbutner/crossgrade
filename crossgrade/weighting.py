@@ -4,6 +4,7 @@ import math
 from collections.abc import Callable, Sequence
 from typing import Any
 
+from crossgrade.collector import method_name
 from crossgrade.errors import CrossgradeError, is_number
 from crossgrade.testcase import CrossgradeTestCase
 
@@ -43,7 +44,13 @@ def resolve_weights(tests: Sequence[CrossgradeTestCase]) -> dict[str, float]:
     declared: dict[str, float] = {}
     undeclared: list[str] = []
     for test in tests:
-        method = getattr(test, test.id().rpartition(".")[2])
+        method = getattr(test, method_name(test))
+        if test.id() in declared or test.id() in undeclared:
+            raise CrossgradeError(
+                f"{test.id()} was collected more than once, so its weight would count more "
+                "than once. This happens when a test file imports a test class from another "
+                "file. Import the module instead, and write module.ClassName."
+            )
         fraction: float | None = getattr(method, _ATTRIBUTE, None)
         if fraction is None:
             undeclared.append(test.id())
