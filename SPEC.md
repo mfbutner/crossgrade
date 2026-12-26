@@ -1472,6 +1472,7 @@ Attribution is instead by **origin**, and the harness already knows where studen
 | Case | Result |
 |---|---|
 | `UngradableError` or a subclass, from anywhere | halt, ungradable |
+| `CrossgradeError`, from anywhere, even with student code in the traceback | halt, ungradable |
 | `AssertionError` in a test body, including `self.fail(...)` | submission fault: that test fails, run continues |
 | Any other exception in a test body, with student code in the traceback | submission fault: that test fails, run continues |
 | Any other exception in a test body, with no student code in the traceback | halt, ungradable |
@@ -1483,8 +1484,8 @@ Attribution is instead by **origin**, and the harness already knows where studen
 |---|---|
 | `UngradableSubmissionError` | submission, declared |
 | `UngradableInstructorError`, or a bare `UngradableError` | instructor, declared |
-| Student code in the traceback | submission, inferred |
 | `CrossgradeError` | instructor: the harness detected misuse |
+| Student code in the traceback | submission, inferred |
 | Innermost remaining frame, ignoring library code, is the course's | instructor |
 | Innermost remaining frame, ignoring library code, is Crossgrade's | harness |
 
@@ -1494,7 +1495,7 @@ Attribution is instead by **origin**, and the harness already knows where studen
 
 - **"In a test body" means the test method's own frame is in the traceback.** `unittest` reports a `setUp` failure against the same test id as the body, and reports an assertion there through `addFailure`, so neither the id nor the callback separates them. The frame does (verified on 3.14).
 - **"Student code in the traceback" includes a `SyntaxError` whose `filename` is in the working copy.** A file that fails to parse never runs, so importing it leaves no student frame even though the printed traceback names the file (verified on 3.14).
-- **It also includes an `ImportError` whose `path`, or an `AttributeError` whose `obj`, is a module in the working copy.** This covers a student who misnames a required function. Python raises from the test's own line, so there is no student frame (verified on 3.14). A missing submission file, or a student function taking the wrong number of arguments, leaves nothing to find and halts as an instructor fault. A test guards against those with `self.fail()`.
+- **It also includes an `ImportError` whose `path`, or an `AttributeError` whose `obj`, is a module in the working copy.** For an `AttributeError`, `obj` can also be a class defined in such a module, or an instance of one. This covers a student who misnames a required function or method. Python raises from the test's own line, so there is no student frame (verified on 3.14). A missing submission file, or a student function taking the wrong number of arguments, leaves nothing to find and halts as an instructor fault. A test guards against those with `self.fail()`.
 - **The harness's own guards count as library code.** `Sealed` raises a plain `AttributeError`, and the redeclaration guard and `field()`'s name check raise `TypeError`, each from a Crossgrade frame. Without this, a misspelled field name in a test would be reported as a bug in Crossgrade.
 
 Telling instructor and harness faults apart is best-effort, since a course can pass the harness a bad value that only fails later. A wrong answer there mislabels the record and changes nothing else, because both halt and both send the student to the instructor.

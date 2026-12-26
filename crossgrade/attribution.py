@@ -49,7 +49,7 @@ class Attributor:
 
     def involves_student_code(self, exc: BaseException) -> bool:
         return any(place.origin is _Origin.STUDENT for place in self._places(exc)) or (
-            self._points_at_student_module(exc)
+            self._points_at_student_code(exc)
         )
 
     def raised_in(self, exc: BaseException, code: CodeType) -> bool:
@@ -93,8 +93,8 @@ class Attributor:
             return Fault.SUBMISSION, True
         if isinstance(exc, UngradableError):
             return Fault.INSTRUCTOR, True
-        # Misusing the harness is never the student's doing, even when the
-        # misuse is in a callback that student code happened to call.
+        # Never the student's doing, even when the misuse is in a callback that
+        # student code happened to call.
         if isinstance(exc, CrossgradeError):
             return Fault.INSTRUCTOR, False
         if self.involves_student_code(exc):
@@ -122,8 +122,8 @@ class Attributor:
             yield _Place(self._origin(exc.filename), _absolute(exc.filename),
                          exc.lineno, "<module>")
 
-    def _points_at_student_module(self, exc: BaseException) -> bool:
-        """A misnamed function raises from the test's own line, leaving no student frame."""
+    def _points_at_student_code(self, exc: BaseException) -> bool:
+        """A misnamed function or method raises from the test's own line, not the student's."""
         module: object = None
         if isinstance(exc, ImportError):
             if exc.path is not None:
@@ -131,6 +131,10 @@ class Attributor:
             module = sys.modules.get(exc.name or "")
         elif isinstance(exc, AttributeError):
             module = exc.obj
+            if not isinstance(module, ModuleType):
+                owner: object = module if isinstance(module, type) else type(module)
+                name: object = getattr(owner, "__module__", None)
+                module = sys.modules.get(name) if isinstance(name, str) else None
         if not isinstance(module, ModuleType):
             return False
         # A package without an __init__.py has directories but no file.

@@ -349,3 +349,66 @@ def run():
     output = outcome.test("test_a")["output"]
     assert "leak.helper()" in output
     assert '"SECRET" +' not in output
+
+
+def test_misusing_crossgrade_in_a_callback_is_not_blamed_on_the_student(
+    grade: Grade,
+) -> None:
+    grade(
+        """
+class TestCallback(StudentTestCase):
+    def test_a(self):
+        import student
+        student.call(lambda: self.subTest(i=1))
+""",
+        student="def call(f): return f()\n",
+    ).assert_instructor_fault("subTest")
+
+
+@pytest.mark.parametrize("call", [
+    "student.Stack().push(1)",
+    "student.Stack.empty()",
+])
+def test_a_missing_method_fails_only_the_tests_that_use_it(grade: Grade, call: str) -> None:
+    outcome = grade(
+        f"""
+class TestStack(StudentTestCase):
+    def test_a(self):
+        import student
+        {call}
+    def test_b(self): pass
+""",
+        student="class Stack:\n    def psuh(self, item): pass\n",
+    )
+    outcome.assert_graded(50)
+    output = outcome.test("test_a")["output"]
+    assert "Stack" in output
+    assert "test_suite.py" not in output
+
+
+@pytest.mark.parametrize("call", ["student.make().push(1)", "self.helper()"])
+def test_a_missing_method_on_anything_else_stops_the_run(grade: Grade, call: str) -> None:
+    grade(
+        f"""
+class TestStack(StudentTestCase):
+    def test_a(self):
+        import student
+        {call}
+""",
+        student="def make(): return None\n",
+    ).assert_instructor_fault("AttributeError")
+
+
+def test_a_missing_method_outside_a_test_body_stops_the_run(grade: Grade) -> None:
+    grade(
+        """
+class TestStack(StudentTestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        import student
+        student.Stack().push(1)
+    def test_a(self): pass
+""",
+        student="class Stack: pass\n",
+    ).assert_submission_fault("AttributeError", "Phase: setUpClass")

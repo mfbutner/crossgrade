@@ -43,17 +43,16 @@ Read the submission through `self.student_dir`, which is a fresh copy made for e
 | In a test | Result |
 |---|---|
 | An assertion fails | That test fails. The student sees the assertion's message. |
-| The student's code raises, or lacks a function the test uses | That test fails. The student sees the error and the lines of their own code. |
+| The student's code raises, or lacks a function or method the test uses | That test fails. The student sees the error and the lines of their own code. |
 | `raise UngradableSubmissionError("...")` | The run stops. The student sees your message and is told to resubmit. |
 | `raise UngradableInstructorError("...")` | The run stops. The student is told it isn't their fault. |
 | Anything else, such as a bug in the test | The run stops. The student is told it isn't their fault. |
 
 A run that stops shows a 0 on Gradescope with a message saying it isn't a grade. A hidden test entry and the autograder output give you the full traceback.
 
-Four cases need care:
+Three cases need care:
 
 - **A missing file, or a function that takes the wrong number of arguments, stops the run.** Check for it first and call `self.fail("...")` to fail only that test.
-- **A missing method stops the run too.** Only a missing module-level function counts as the student's. Check with `hasattr` first.
 - **A failure in `setUp` or `setUpClass` stops the run**, even a failed assertion.
 - **`except Exception` in a test also catches Crossgrade's own errors.** Put `except (UngradableError, CrossgradeError): raise` before it.
 
