@@ -1954,6 +1954,7 @@ A C++ segmentation fault usually prints nothing. Documentation should recommend 
 - `isolation.py` starts every student process as `student`, with no Linux capabilities and with `no_new_privs` set, so setuid programs such as `su` gain nothing. Never through `os.setuid()` inside a still-shared process. The working directory defaults to the working copy.
 - `setpriv`, which gives up root, starts with an empty environment. `env` then sets the student process's variables. Otherwise a test that sets `LD_LIBRARY_PATH` or `LD_PRELOAD` would make root load a student's library.
 - `cwd` is checked as `student`. A locked directory only stops a process from entering it, so one started inside `/crossgrade/course` could read the tests there.
+- The link check follows each link itself, as the kernel would, and treats one it can't follow as leading out. `os.path.realpath` ignores errors, so a link chain through a very long path looked harmless while a test could still open the file. Directories nested too deeply to check are removed for the same reason. A check that takes more than 10 seconds stops the run as a submission fault, because a student can create any number of links.
 - The harness alone writes `results.json`, after collecting output from the student subprocess. The student process has no write access to the results path, so it cannot fabricate or tamper with its own grade.
 - This applies identically across every platform, since every image we build has the same `student` user and layout, and runs the same harness against untrusted submissions.
 

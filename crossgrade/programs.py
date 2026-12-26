@@ -3,10 +3,9 @@
 import shlex
 from collections.abc import Mapping
 from dataclasses import replace
-from pathlib import Path
 
 from crossgrade.errors import StudentProgramError
-from crossgrade.isolation import Command, Execution, Isolation
+from crossgrade.isolation import Execution, Isolation, Request
 from crossgrade.log import InstructorLog
 from crossgrade.messages import describe_programs
 from crossgrade.result import ProgramResult, ProgramRun
@@ -16,7 +15,7 @@ _MAX_SHOWN = 10_000
 
 
 class ProgramRunner:
-    """Knows which test each program belongs to."""
+    """Knows which test each student program belongs to."""
 
     def __init__(self, isolation: Isolation, log: InstructorLog) -> None:
         self.student_dir = isolation.student_dir
@@ -24,7 +23,7 @@ class ProgramRunner:
         self._log = log
         self._in_test = False
         self._current: list[ProgramRun] = []
-        # Programs run outside a test, with the class that ran each one.
+        # Those run outside a test, with the class that ran each one.
         self._outside: list[tuple[type, ProgramRun]] = []
         self._class: type | None = None
         self._class_programs: tuple[ProgramRun, ...] = ()
@@ -41,21 +40,16 @@ class ProgramRunner:
         self._in_test = True
 
     def finish_test(self) -> tuple[ProgramRun, ...]:
-        """The programs that explain the test that just ran."""
+        """The student programs that explain the test that just ran."""
         self._in_test = False
         return (*self._class_programs, *self._current)
 
     def run(
-        self, test_class: type, command: Command, *, shell: bool, stdin: str | Path,
-        timeout: float, cwd: str | Path | None, env: Mapping[str, str] | None,
-        max_output: int, hide_details: bool, is_compile: bool,
+        self, test_class: type, request: Request, *, hide_details: bool, is_compile: bool,
     ) -> ProgramResult:
-        done = self._isolation.execute(
-            command, shell=shell, stdin=stdin, timeout=timeout, cwd=cwd, env=env,
-            max_output=max_output,
-        )
+        done = self._isolation.execute(request)
         result = done.result
-        run = self._describe(done, env or {}, hide_details, is_compile)
+        run = self._describe(done, request.env or {}, hide_details, is_compile)
         message = None
         if done.problem is not None:
             message = f"{'The compiler' if is_compile else 'Your program'} {done.problem}."
@@ -101,7 +95,7 @@ class ProgramRunner:
             hide_details=hide_details,
             is_compile=is_compile,
             instructor_note=(
-                f"Removed links or named pipes: {', '.join(map(repr, done.escapes))}"
+                _shorten(f"Removed because it isn't allowed: {', '.join(map(repr, done.escapes))}")
                 if done.escapes else ""
             ),
         )

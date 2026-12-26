@@ -66,34 +66,34 @@ Both methods work in tests and in `setUpClass`, and take the same arguments:
 | `cwd` | Where to start, relative to `student_dir` | `student_dir` |
 | `env` | Environment variables to add | None |
 | `max_output` | The most bytes allowed for each of stdout and stderr | 10,000,000 |
-| `hide_details` | Show the student only how the program ended | `False` |
+| `hide_details` | Show the student only how the student program ended | `False` |
 
 The result has `exit_code`, `stdout`, `stderr`, `stdout_bytes`, `stderr_bytes`, `timed_out`, `command`, `cwd`, `env` and `stdin`. A signal such as a segmentation fault gives a negative exit code, or 128 plus the signal's number with `shell=True`. A crash is returned and not raised, so check `exit_code`.
 
 These raise `StudentProgramError`, which fails a test but stops the run if it leaves `setUpClass`:
 
-- The program ran too long or wrote too much. The error's `result` has the output so far.
-- The program isn't in the submission, or isn't executable.
-- The program left behind a named pipe, or a link that leads out of the submission.
+- The student program ran too long or wrote too much. The error's `result` has the output so far.
+- Its file isn't in the submission, or isn't executable.
+- It left behind a named pipe, a link that leads out of the submission, or directories nested too deeply.
 - A compiler exited with a nonzero code. The student sees its output.
 
 A misspelled command such as `gccc` stops the run as your mistake. With `shell=True` it is only exit code 127, which looks like the student's failure, so always run a passing fixture.
 
-When the program exits, Crossgrade kills everything it started. You can't start a server in one call and talk to it in another.
+When a student program exits, Crossgrade kills everything it started. You can't start a server in one call and talk to it in another.
 
 Some advice:
 
 - **Several executables.** Compile each one in the tests that need it. If one fails to compile in `setUpClass`, nothing is graded.
-- **Segmentation faults.** A C++ program that crashes usually prints nothing. Compiling with `-g -fsanitize=address`, as above, names the line.
+- **Segmentation faults.** A C++ student program that crashes usually prints nothing. Compiling with `-g -fsanitize=address`, as above, names the line.
 - **`max_output`.** Base it on the expected answer with plenty of room, such as `max(100_000, 10 * len(expected))`. Runaway output then stops early.
 - **`env`.** Never pass `os.environ`. It has Gradescope's credentials. Pass the variables you need, such as `{"JAVA_HOME": "/opt/java"}`.
 - **bash.** The shell is `sh`. For bash syntax, pass `["bash", "-c", "..."]`.
 
 ### What the student sees
 
-A failed test shows its message, then each student program the test ran: the command, added variables, stdin, stdout, stderr and how it ended. Programs its class ran in `setUpClass` come first. Text past 10,000 characters is shortened.
+A failed test shows its message, then each student program the test ran: the command, added variables, stdin, stdout, stderr and how it ended. Student programs its class ran in `setUpClass` come first. Text past 10,000 characters is shortened.
 
-`hide_details=True` leaves only how the program ended. Your test still gets the full result, and the autograder output that only you can see has the details. It doesn't change your own assertion messages, and `assertEqual(result.stdout, expected)` shows both values.
+`hide_details=True` leaves only how the student program ended. Your test still gets the full result, and the autograder output that only you can see has the details. It doesn't change your own assertion messages, and `assertEqual(result.stdout, expected)` shows both values.
 
 ### Known limits
 

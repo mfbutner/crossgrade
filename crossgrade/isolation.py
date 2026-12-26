@@ -3,6 +3,7 @@
 A local run uses the same code without the user switch, so it protects nothing.
 """
 
+import errno
 import getpass
 import math
 import os
@@ -13,6 +14,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Iterable, Mapping, Sequence
@@ -21,13 +23,25 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import IO
 
-from crossgrade.errors import CrossgradeError, StudentProgramError, is_number, is_text
+from crossgrade.errors import (
+    CrossgradeError,
+    StudentProgramError,
+    UngradableSubmissionError,
+    is_number,
+)
 from crossgrade.result import ProgramResult
 
 type Command = str | Sequence[str | os.PathLike[str]]
 
 _USER_NAME = "student"
+_CANNOT_START = "could not be started. Check that its file can run on this computer"
 _ENV = "/usr/bin/env"
+
+# A path can have 4,096 bytes and a name 255, so everything in a directory whose own path
+# is within this limit can be opened, checked and removed.
+_MAX_DIRECTORY_PATH = 3800
+_MAX_LINKS = 40  # The most that Linux follows.
+_MAX_CHECK_SECONDS = 10
 _LOCALE = "en_US.UTF-8" if sys.platform == "darwin" else "C.UTF-8"
 
 _CRASHES = {
@@ -60,16 +74,16 @@ class StudentUser:
             "--bounding-set=-all", "--no-new-privs", "--", *argv,
         ]
 
-    def succeeds(self, *argv: str) -> bool:
-        done = subprocess.run(
+    def run(self, *argv: str, timeout: float | None = None) -> int:
+        """Run one of our own helpers, and return its exit code."""
+        return subprocess.run(
             self.command(argv), cwd="/", env={}, stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        )
-        return done.returncode == 0
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout,
+        ).returncode
 
 
 def lock_down(private: Iterable[Path]) -> StudentUser:
-    """Make `private` directories unreachable, and return the user to run programs as."""
+    """Make `private` directories unreachable, and return the user for student processes."""
     advice = (
         "Student programs can't be isolated, so nothing was graded. Build your image "
         "from the crossgrade-gradescope image, and don't change its user."
@@ -89,7 +103,7 @@ def lock_down(private: Iterable[Path]) -> StudentUser:
         except OSError as error:
             raise CrossgradeError(f"{directory} can't be locked: {error}. {advice}") from error
     try:
-        works = user.succeeds("/usr/bin/true")
+        works = user.run("/usr/bin/true") == 0
     except OSError as error:
         raise CrossgradeError(f"setpriv can't be run: {error}. {advice}") from error
     if not works:
@@ -98,32 +112,91 @@ def lock_down(private: Iterable[Path]) -> StudentUser:
 
 
 def find_escapes(directory: Path) -> list[Path]:
-    """Links that lead out of `directory`, and named pipes.
+    """Links that lead out of `directory`, named pipes, and directories nested too deeply.
 
-    A test runs as root. It could follow such a link to a file the student can't
-    read, or wait forever on a pipe.
+    A test runs as root. It could follow such a link to a file the student can't read,
+    or wait forever on a pipe. A path that is too long to check could be either, and a
+    relative link can still reach it, so its directory counts too.
+
+    Raises `UngradableSubmissionError` if there is too much to check.
     """
     root = os.path.realpath(directory)
+    deadline = time.monotonic() + _MAX_CHECK_SECONDS
     found: list[Path] = []
     unvisited = [root]
     while unvisited:
         try:
             with os.scandir(unvisited.pop()) as scan:
                 entries = list(scan)
-        except OSError:
-            # Nested too deeply to have a usable path, so a test can't open what is in
-            # it either. Locally it may also be unreadable.
-            continue
+        except (FileNotFoundError, PermissionError):
+            continue  # Only possible locally, where nothing is protected.
         for entry in entries:
+            if time.monotonic() > deadline:
+                raise UngradableSubmissionError(
+                    "Your submission has or creates too many files or links to check."
+                )
             if entry.is_symlink():
-                target = os.path.realpath(entry.path)
-                if target != root and not target.startswith(root + os.sep):
+                if _leads_out(entry.path, root):
                     found.append(Path(entry.path))
             elif entry.is_dir(follow_symlinks=False):
-                unvisited.append(entry.path)
-            elif Path(entry.path).is_fifo():  # False if its path is too long to use.
+                if len(os.fsencode(entry.path)) > _MAX_DIRECTORY_PATH:
+                    found.append(Path(entry.path))
+                else:
+                    unvisited.append(entry.path)
+            elif Path(entry.path).is_fifo():
                 found.append(Path(entry.path))
     return found
+
+
+def _leads_out(link: str, root: str) -> bool:
+    """Follow a link as the kernel would. One that can't be followed counts as leading out.
+
+    `os.path.realpath` isn't safe here. It ignores errors by default, and has no limit on
+    how many links it follows.
+    """
+    current = os.path.dirname(link)
+    unread = [os.path.basename(link)]
+    links_followed = 0
+    while unread:
+        name = unread.pop()
+        if name in ("", "."):
+            continue
+        if name == "..":
+            current = os.path.dirname(current)
+            continue
+        current = os.path.join(current, name)
+        try:
+            target = os.readlink(current)
+        except FileNotFoundError:
+            continue  # A test could still create a file there, so keep going.
+        except OSError as error:
+            if error.errno == errno.EINVAL:
+                continue  # Not a link.
+            return True
+        links_followed += 1
+        # A link outside can be changed later without this check seeing it.
+        if links_followed > _MAX_LINKS or not _is_within(current, root):
+            return True
+        current = "/" if target.startswith("/") else os.path.dirname(current)
+        unread += reversed(target.split("/"))
+    return not _is_within(current, root)
+
+
+def _is_within(path: str, root: str) -> bool:
+    return path == root or path.startswith(root + os.sep)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Request:
+    """What a test asked to run. `run_student_program` explains each field."""
+
+    command: Command
+    shell: bool
+    stdin: str | Path
+    timeout: float
+    cwd: str | Path | None
+    env: Mapping[str, str] | None
+    max_output: int
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -146,28 +219,28 @@ class Isolation:
         # Ending one student process ends them all, so only one may run at a time.
         self._lock = threading.Lock()
 
-    def execute(
-        self, command: Command, *, shell: bool, stdin: str | Path, timeout: float,
-        cwd: str | Path | None, env: Mapping[str, str] | None, max_output: int,
-    ) -> Execution:
+    def execute(self, request: Request) -> Execution:
         """Raises `StudentProgramError` only if there is nothing to describe because the
         command never started."""
-        shown, argv = _parse(command, shell)
+        shell, timeout, max_output = request.shell, request.timeout, request.max_output
+        shown, argv = _parse(request.command, shell)
         if not (is_number(timeout) and 0 < timeout < math.inf):
             raise CrossgradeError(f"timeout must be a positive number, not {timeout!r}.")
         if not (is_number(max_output) and 1 <= max_output < math.inf):
-            raise CrossgradeError(f"max_output must be a positive number of bytes, not {max_output!r}.")
+            raise CrossgradeError(
+                f"max_output must be a positive number of bytes, not {max_output!r}."
+            )
         max_output = int(max_output)
-        input_bytes = _read_stdin(stdin)
-        environment = self._environment(env)
+        input_bytes = _read_stdin(request.stdin)
+        environment = self._environment(request.env)
         with self._lock:
-            directory = self._directory(cwd)
+            directory = self._directory(request.cwd)
             is_students = self._check_command(argv[0], directory, environment)
             try:
                 process = self._start(argv, directory, environment)
             except OSError as error:
                 if is_students and self._user is None:
-                    raise StudentProgramError(_cannot_start(argv[0])) from error
+                    raise StudentProgramError(f"Your program {_CANNOT_START}.") from error
                 raise CrossgradeError(
                     f"{argv[0]} could not be started: {error.strerror}."
                 ) from error
@@ -178,10 +251,6 @@ class Isolation:
                 self._stop_everything(process)
                 capture.finish()
                 escapes = self._remove_escapes()
-        if is_students and self._user is not None and process.returncode in (126, 127) and (
-            capture.stderr.data.startswith(f"{_ENV}: ".encode())
-        ):
-            raise StudentProgramError(_cannot_start(argv[0]))
         result = ProgramResult(
             command=shown, cwd=directory, env=MappingProxyType(environment),
             stdin=input_bytes.decode(errors="replace"), exit_code=process.returncode,
@@ -190,6 +259,12 @@ class Isolation:
         )
         ending = _ending(process.returncode, shell)
         problems: list[str] = []
+        if is_students and self._user is not None and process.returncode in (126, 127) and (
+            capture.stderr.data.startswith(f"{_ENV}: ".encode())
+        ):
+            # A student program can fake this, so still report what it did.
+            ending = "could not be started"
+            problems.append(_CANNOT_START)
         if capture.timed_out:
             ending = f"stopped after {_seconds(timeout)}"
             problems.append(f"was still running after {_seconds(timeout)}, so it was stopped")
@@ -201,8 +276,8 @@ class Isolation:
             # Don't name them. A student program could choose a name that reveals
             # input the instructor hid.
             problems.append(
-                "left behind a named pipe or a link that leads out of the submission's "
-                "directory, which isn't allowed"
+                "left behind a named pipe, a link that leads out of your submission, or "
+                "directories nested too deeply, which isn't allowed"
             )
         return Execution(
             result=result, ending=ending, problem=" and ".join(problems) or None,
@@ -264,7 +339,7 @@ class Isolation:
     def _may_execute(self, path: Path) -> bool:
         if self._user is None:
             return os.access(path, os.X_OK)
-        return self._user.succeeds("/usr/bin/test", "-x", str(path))
+        return self._user.run("/usr/bin/test", "-x", str(path)) == 0
 
     def _start(
         self, argv: list[str], directory: Path, env: Mapping[str, str],
@@ -298,11 +373,18 @@ class Isolation:
 
     def _remove_escapes(self) -> list[str]:
         found = find_escapes(self.student_dir)
-        for path in found:
+        if not found:
+            return []
+        # Moved and not deleted, since deleting a deep directory could fail or take long.
+        removed = tempfile.mkdtemp(prefix="removed-", dir=self.student_dir.parent)
+        for number, path in enumerate(found):
             try:
-                path.unlink()
-            except OSError:
-                pass  # Reported either way. Root can always remove one it can open.
+                path.rename(Path(removed, str(number)))
+            except OSError as error:
+                if self._user is not None:
+                    raise UngradableSubmissionError(
+                        "Your submission created a file that isn't allowed and can't be removed."
+                    ) from error
         return [self._name(path) for path in found]
 
     def _is_inside(self, path: Path) -> bool:
@@ -315,8 +397,8 @@ class Isolation:
 def _kill_all_of(user: StudentUser) -> None:
     """Kill every process `user` owns, and return once none are left.
 
-    `kill -1` ends them all at once, so a program that keeps forking can't stay ahead
-    of it. Starting it can fail while such a program holds every process slot, which
+    `kill -1` ends them all at once, so a student program that keeps forking can't stay ahead
+    of it. Starting it can fail while such a student program holds every process slot, which
     is why processes are also killed one at a time.
     """
     all_killed = False
@@ -327,12 +409,7 @@ def _kill_all_of(user: StudentUser) -> None:
         try:
             # Exits with 1 when there was nothing to kill. A student process can stop
             # or kill this one, since they have the same owner.
-            done = subprocess.run(
-                user.command(["/bin/sh", "-c", "kill -KILL -1"]), cwd="/", env={},
-                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL, timeout=2,
-            )
-            all_killed = done.returncode in (0, 1)
+            all_killed = user.run("/bin/sh", "-c", "kill -KILL -1", timeout=2) in (0, 1)
         except (OSError, subprocess.SubprocessError):
             all_killed = False
         time.sleep(0.001)
@@ -445,7 +522,7 @@ class _Capture:
         except BlockingIOError:
             return
         except BrokenPipeError:
-            self._unsent = memoryview(b"")  # The program stopped reading.
+            self._unsent = memoryview(b"")  # The process stopped reading.
         if not self._unsent:
             self._selector.unregister(self._stdin)
             self._stdin.close()
@@ -516,7 +593,7 @@ def _checked(value: object, what: str) -> str:
     return text
 
 
-def _read_stdin(stdin: str | Path) -> bytes:
+def _read_stdin(stdin: object) -> bytes:
     if isinstance(stdin, Path):
         if not stdin.is_absolute():
             raise CrossgradeError(
@@ -527,7 +604,7 @@ def _read_stdin(stdin: str | Path) -> bytes:
             return stdin.read_bytes()
         except OSError as error:
             raise CrossgradeError(f"stdin could not be read: {error}.") from error
-    if not is_text(stdin):
+    if not isinstance(stdin, str):
         raise CrossgradeError(f"stdin must be text or a Path, not {type(stdin).__name__}.")
     return stdin.encode(errors="surrogatepass")
 
@@ -546,6 +623,3 @@ def _ending(exit_code: int, shell: bool) -> str:
 def _seconds(timeout: float) -> str:
     return "1 second" if timeout == 1 else f"{timeout:g} seconds"
 
-
-def _cannot_start(name: str) -> str:
-    return f"{name} could not be started. Check that it is a program that can run here."

@@ -472,6 +472,17 @@ class TestAny(CrossgradeTestCase):
     assert "\nA TEST RAN" not in outcome.stdout
 
 
+def test_a_submission_nested_too_deeply_is_the_students_to_fix(grade: Grade) -> None:
+    def nest(root: Path) -> None:
+        for depth in range(1, 1201):
+            (root / ("d/" * depth)).mkdir()
+
+    grade("""
+class TestAny(CrossgradeTestCase):
+    def test_a(self): pass
+""", prepare=nest).assert_submission_fault("nested too deeply")
+
+
 def test_a_link_within_the_submission_is_kept(grade: Grade) -> None:
     def link(root: Path) -> None:
         (root / "alias.txt").symlink_to("student.py")
@@ -495,7 +506,7 @@ class TestLeft(CrossgradeTestCase):
     def test_c(self): self.assertFalse((self.student_dir / "out.txt").exists())
 """)
     assert [test["status"] for test in outcome.tests] == ["failed", "passed", "passed"]
-    assert "named pipe or a link" in outcome.test("test_a")["output"]
+    assert "named pipe, a link" in outcome.test("test_a")["output"]
     assert "'out.txt'" in outcome.stdout
 
 

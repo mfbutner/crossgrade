@@ -64,7 +64,7 @@ class GradescopeAdapter:
                 yield self._copy_into(Path(temporary).resolve(), None)
         else:
             user = lock_down([self._root, Path("/crossgrade"), _HARNESS_DIR])
-            _clear_work_dir()
+            _reset_work_dir()
             yield self._copy_into(_WORK_DIR, user)
 
     def _copy_into(self, directory: Path, user: StudentUser | None) -> Isolation:
@@ -82,14 +82,18 @@ class GradescopeAdapter:
         try:
             shutil.copytree(self._submission, copy, symlinks=True, ignore=named_pipes)
             _give_to_student(copy, user)
+        except RecursionError as error:
+            raise UngradableSubmissionError(
+                "Your submission has directories nested too deeply."
+            ) from error
         except OSError as error:
             raise CrossgradeError(f"The submission could not be copied: {error}") from error
         not_allowed += find_escapes(copy)
         if not_allowed:
-            names = ", ".join(sorted(str(path.relative_to(copy)) for path in not_allowed))
+            names = ", ".join(sorted(str(path.relative_to(copy)) for path in not_allowed)[:20])
             raise UngradableSubmissionError(
-                "Your submission contains named pipes, or links that lead out of its own "
-                f"directory, which aren't allowed: {names}"
+                "Your submission contains named pipes, links that lead out of it, or "
+                f"directories nested too deeply, which aren't allowed: {names}"
             )
         return Isolation(copy, user)
 
@@ -132,7 +136,7 @@ def _give_to_student(copy: Path, user: StudentUser | None) -> None:
     copy.chmod(0o700)
 
 
-def _clear_work_dir() -> None:
+def _reset_work_dir() -> None:
     copy = _WORK_DIR / "submission"
     if copy.resolve() != copy:
         raise CrossgradeError(f"{copy} is or is inside a symlink, so it wasn't deleted.")

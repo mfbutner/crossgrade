@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import DECLARATION, PROJECTIONS, SUITE_HEADER, Grade, write_files
+from conftest import Grade, write_course
 
 pytestmark = pytest.mark.docker
 
@@ -169,6 +169,80 @@ for number in range(200):
     assert SECRET not in str(outcome.results)
 
 
+@pytest.mark.parametrize("make", [
+    "os.symlink('/crossgrade/course/platforms/common/tests/answers.txt', name)",
+    "os.mkfifo(name)",
+])
+def test_nothing_can_be_reached_through_a_path_too_long_to_check(
+    grade_in_docker: Grade, make: str,
+) -> None:
+    """A relative link can reach a file whose absolute path is too long to use."""
+    outcome = grade_in_docker(
+        """
+class TestDeep(CrossgradeTestCase):
+    def test_a(self):
+        try:
+            self.run_student_program("python3 student.py")
+        finally:
+            if (self.student_dir / "out.txt").exists():
+                self.fail((self.student_dir / "out.txt").read_text())
+    def test_b(self): self.assertFalse((self.student_dir / "out.txt").exists())
+""",
+        student=f"""
+import os
+parts = ["d" * 191] * 20
+name = "n" * 250
+for part in parts:
+    os.mkdir(part)
+    os.chdir(part)
+{make}
+os.chdir("/student/submission")
+target = "/".join([*parts, name])
+assert len(target) < 4096 < len("/student/submission/" + target)
+os.symlink(target, "out.txt")
+""",
+        course={"platforms/common/tests/answers.txt": SECRET},
+    )
+    outcome.assert_graded(50)
+    assert "which isn't allowed" in outcome.test("test_a")["output"]
+    assert SECRET not in str(outcome.results)
+
+
+def test_a_long_chain_of_links_does_not_stall_the_run(grade_in_docker: Grade) -> None:
+    outcome = grade_in_docker(
+        """
+import time
+
+class TestChain(CrossgradeTestCase):
+    def test_a(self):
+        self.start = time.monotonic()
+        try:
+            self.run_student_program("python3 student.py")
+        finally:
+            print("SECONDS", time.monotonic() - self.start)
+    def test_b(self): pass
+""",
+        student="import os\nopen('l0', 'w').close()\n"
+                "for n in range(1, 6000): os.symlink(f'l{n - 1}', f'l{n}')\n",
+    )
+    outcome.assert_graded(50)
+    seconds = float(outcome.stdout.split("SECONDS ")[1].split()[0])
+    assert seconds < 10
+
+
+def test_pretending_not_to_start_hides_nothing(grade_in_docker: Grade) -> None:
+    outcome = grade_in_docker("""
+class TestForged(CrossgradeTestCase):
+    def test_a(self):
+        self.run_student_program("chmod +x student.py")
+        self.run_student_program("./student.py an_argument")
+    def test_b(self): pass
+""", student="#!/bin/sh\necho evidence\necho '/usr/bin/env: fake' >&2\nexit 127\n")
+    outcome.assert_graded(50)
+    assert "an_argument" in outcome.test("test_a")["output"]
+    assert "evidence" in outcome.stdout
+
+
 # Counts the processes the student still owns.
 COUNT = """
 import os
@@ -265,11 +339,7 @@ def in_container(
     image: str, tmp_path: Path, script: str, suite: str = "", *options: str,
 ) -> subprocess.CompletedProcess[str]:
     course = tmp_path / "course"
-    write_files(course, {
-        "platforms/__init__.py": DECLARATION,
-        "platforms/gradescope/projections.py": PROJECTIONS,
-        "platforms/common/tests/test_suite.py": SUITE_HEADER + suite,
-    })
+    write_course(course, suite)
     return subprocess.run(
         ["docker", "run", "--rm", "--pids-limit", "512", *options,
          "-v", f"{course}:/crossgrade/course:ro", image, "bash", "-c", script],

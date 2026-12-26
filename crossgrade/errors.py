@@ -12,10 +12,6 @@ def is_number(value: object) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
-def is_text(value: object) -> bool:
-    return isinstance(value, str)
-
-
 class UngradableError(Exception):
     """Stop the run without producing a grade. Raise one of the subclasses."""
 

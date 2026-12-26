@@ -9,7 +9,7 @@ from typing import Any, NoReturn, override
 
 from crossgrade.collector import Collector
 from crossgrade.errors import CrossgradeError
-from crossgrade.isolation import Command
+from crossgrade.isolation import Command, Request
 from crossgrade.programs import MAX_OUTPUT, ProgramRunner
 from crossgrade.result import ProgramResult
 
@@ -66,11 +66,14 @@ class CrossgradeTestCase(unittest.TestCase):
         `hide_details` is true. Then they see only how it ended.
 
         Raises `StudentProgramError` if it runs too long, writes too much, isn't there,
-        or leaves behind a link out of the working copy or a named pipe.
+        or leaves behind a named pipe, a link out of the working copy, or directories
+        nested too deeply to check.
         """
         return cls._programs.run(
-            cls, command, shell=shell, stdin=stdin, timeout=timeout, cwd=cwd, env=env,
-            max_output=max_output, hide_details=hide_details, is_compile=False,
+            cls,
+            Request(command=command, shell=shell, stdin=stdin, timeout=timeout, cwd=cwd,
+                    env=env, max_output=max_output),
+            hide_details=hide_details, is_compile=False,
         )
 
     @classmethod
@@ -86,8 +89,10 @@ class CrossgradeTestCase(unittest.TestCase):
         The student always sees that output, even if `hide_details` is true.
         """
         return cls._programs.run(
-            cls, command, shell=shell, stdin=stdin, timeout=timeout, cwd=cwd, env=env,
-            max_output=max_output, hide_details=hide_details, is_compile=True,
+            cls,
+            Request(command=command, shell=shell, stdin=stdin, timeout=timeout, cwd=cwd,
+                    env=env, max_output=max_output),
+            hide_details=hide_details, is_compile=True,
         )
 
     @property

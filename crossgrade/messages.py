@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable
 
+from crossgrade.errors import StudentProgramError
 from crossgrade.result import Failure, Fault, ProgramRun, UngradableReason
 
 _NO_GRADE = "No grade was produced. Any 0 shown here is not a grade."
@@ -92,4 +93,4 @@ def _describe(run: ProgramRun, already_shown: str, for_instructor: bool) -> str:
 
 def _exception_text(name: str, message: str) -> str:
     # Its message is written for the student, so the class name would only confuse.
-    return message if name == "StudentProgramError" else f"{name}: {message}"
+    return message if name == StudentProgramError.__name__ else f"{name}: {message}"

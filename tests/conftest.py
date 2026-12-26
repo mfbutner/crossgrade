@@ -110,6 +110,14 @@ def write_files(root: Path, files: Files) -> None:
             path.write_text(content)
 
 
+def write_course(course: Path, suite: str, files: Files = {}) -> None:
+    write_files(course, {
+        "platforms/__init__.py": DECLARATION,
+        "platforms/gradescope/projections.py": PROJECTIONS,
+        "platforms/common/tests/test_suite.py": SUITE_HEADER + suite,
+    } | dict(files))
+
+
 def snapshot(root: Path) -> dict[str, bytes]:
     return {str(path): path.read_bytes() for path in root.rglob("*") if path.is_file()}
 
@@ -139,8 +147,11 @@ def run_docker(course: Path, root: Path) -> subprocess.CompletedProcess[str]:
     The process limit keeps a fork storm away from the developer's machine. The
     variables are ones Gradescope sets, which student processes must not see.
     """
+    metadata = root / "metadata.json"  # Not where a submission's link could lead.
+    metadata.write_text("HARNESS_SECRET")
     return subprocess.run(
         ["docker", "run", "--rm", "--pids-limit", "512",
+         "-v", f"{metadata}:/autograder/submission_metadata.json:ro",
          "-e", "BASIC_AUTH=HARNESS_SECRET", "-e", "SUBMISSION_URL=HARNESS_SECRET",
          "-v", f"{root / 'submission'}:/autograder/submission",
          "-v", f"{root / 'results'}:/autograder/results",
@@ -169,11 +180,7 @@ def make_grade(where: str, tmp_path: Path) -> Grade:
             shutil.rmtree(directory, ignore_errors=True)
         (root / "submission").mkdir(parents=True)
         (root / "results").mkdir()
-        write_files(course_dir, {
-            "platforms/__init__.py": DECLARATION,
-            "platforms/gradescope/projections.py": PROJECTIONS,
-            "platforms/common/tests/test_suite.py": SUITE_HEADER + suite,
-        } | dict(course))
+        write_course(course_dir, suite, course)
         write_files(root / "submission", {"student.py": student} | dict(submission))
         for path in (root / "submission").rglob("*"):
             path.chmod(0o755)  # Crossgrade must remove this, as Gradescope does.
