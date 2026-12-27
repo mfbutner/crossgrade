@@ -13,5 +13,6 @@ When a test fails, the student sees each student program that test ran: the comm
 - An instructor who forgets `hide_details=True` reveals that test's input.
 - `hide_details` doesn't cover a test's own assertion messages. `assertEqual(result.stdout, expected)` still shows both values.
 - The test always receives the complete result, and the instructor's hidden log always has the details of failed tests and of student programs run in `setUpClass`.
+- On Gradescope, a failed test with hidden details is followed by a hidden entry worth 0 points that has them, so an instructor doesn't have to search the log. If the run stops, the hidden entry that explains why has them. `results.json` therefore contains hidden details, and only an entry's `visibility` keeps them from the student.
 
 Full reasoning: [SPEC.md](../../SPEC.md) §8 "What the student sees".

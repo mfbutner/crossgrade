@@ -65,7 +65,7 @@ class Attributor:
         return any(place.code is code for place in self._places(exc))
 
     def failure(self, exc: BaseException) -> Failure:
-        """Describe a failed test using only what the student may see."""
+        """Describe a failed test, keeping what the student may see separate."""
         student = [p for p in self._places(exc) if p.origin is _Origin.STUDENT]
         frames = traceback.StackSummary.from_list([
             traceback.FrameSummary(
@@ -81,6 +81,7 @@ class Attributor:
             exception_type=type(exc).__name__,
             message=message_of(exc),
             student_traceback="".join(lines),
+            traceback=full_traceback(exc),
         )
 
     def reason(self, exc: BaseException, *, phase: str, where: str | None = None

@@ -1940,7 +1940,7 @@ The list starts with any student programs the test's class ran in `setUpClass`, 
 
 If a `StudentProgramError` stops the run, such as a timeout in `setUpClass`, the student's message includes the same details for that student program.
 
-With `hide_details=True` the student sees only how it ended, since a student program can print its own input. The test still gets the full result. The instructor's log has all the details either way, for failed tests, for student programs run in `setUpClass` and for one that stops the run. They are shortened in the same way, because Gradescope cuts the log at 100,000 characters by removing the middle. A test's own assertion messages aren't affected by `hide_details`. A compile failure always shows the compiler's output.
+With `hide_details=True` the student sees only how it ended, since a student program can print its own input. The test still gets the full result. The instructor's log has all the details either way, for failed tests, for student programs run in `setUpClass` and for one that stops the run. On Gradescope, `add_hidden_details()` also puts them, with the traceback, in a hidden entry worth 0 points right after the failed test. If the run stops, the hidden entry that explains why has them. They are shortened in the same way, because Gradescope cuts the log at 100,000 characters by removing the middle. A test's own assertion messages aren't affected by `hide_details`. A compile failure always shows the compiler's output.
 
 A C++ segmentation fault usually prints nothing. Documentation should recommend compiling with `-g -fsanitize=address`, which names the line.
 

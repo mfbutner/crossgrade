@@ -70,12 +70,14 @@ class ProgramRun:
 
 @dataclass(frozen=True, kw_only=True)
 class Failure:
-    """Why a test failed, holding only what the student may see."""
+    """Why a test failed. The student may see everything except `traceback`."""
 
     exception_type: str
     message: str
     student_traceback: str
     """The traceback lines from the student's own files. Empty if there are none."""
+    traceback: str
+    """The whole traceback, for the instructor only. It can show the test's source."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -105,6 +107,8 @@ class UngradableReason:
     traceback: str
     program: ProgramRun | None = None
     """The student program that stopped the run, if one did."""
+    programs: tuple[ProgramRun, ...] = ()
+    """Every student program that led up to the problem, for the instructor only."""
 
 
 @dataclass(frozen=True, kw_only=True)

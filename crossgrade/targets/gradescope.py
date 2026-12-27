@@ -5,7 +5,12 @@ from typing import override
 
 from crossgrade.emit import EmitModel, Emitter
 from crossgrade.errors import CrossgradeError
-from crossgrade.messages import failure_text, instructor_summary, student_message
+from crossgrade.messages import (
+    describe_programs,
+    failure_text,
+    instructor_summary,
+    student_message,
+)
 from crossgrade.projection.common import denominate, sum_weighted
 from crossgrade.projection.models import PointsModel, TestResultWithPoints
 from crossgrade.projection.projection_set import ProjectionSet
@@ -80,6 +85,31 @@ class gradescope_ungradable:
         )
 
 
+class add_hidden_details:
+    """After each failed test that hid details from the student, show them to the instructor.
+
+    The added entry is hidden and worth nothing. Put this after the steps that set points.
+    """
+
+    def __call__[T: GradescopeModel](self, model: T) -> T:
+        tests: list[GradescopeTestResult] = []
+        for test in model.tests:
+            tests.append(test)
+            if test.failure is not None and any(run.hide_details for run in test.programs):
+                programs = describe_programs(test.programs, for_instructor=True)
+                tests.append(GradescopeTestResult(
+                    name=f"{test.name} (hidden from students)",
+                    weight=0.0,
+                    score=0.0,
+                    status=Status.FAILED,
+                    points=0.0,
+                    max_points=0.0,
+                    visibility=HIDDEN,
+                    output=f"{test.failure.traceback}\n{programs}",
+                ))
+        return replace(model, tests=tuple(tests))
+
+
 def gradescope_standard(*, max_points: float) -> ProjectionSet[GradescopeModel]:
     """The usual Gradescope chains.
 
@@ -87,8 +117,11 @@ def gradescope_standard(*, max_points: float) -> ProjectionSet[GradescopeModel]:
     can check this, and a mismatch gives every student a wrong grade.
     """
     return ProjectionSet(
-        normal=start(GradescopeModel) | sum_weighted() | denominate(max_points),
-        ungradable=start(GradescopeModel) | gradescope_ungradable(),
+        normal=(
+            start(GradescopeModel) | sum_weighted() | denominate(max_points)
+            | add_hidden_details()
+        ),
+        ungradable=start(GradescopeModel) | gradescope_ungradable() | add_hidden_details(),
     )
 
 
@@ -133,9 +166,12 @@ def _points(value: float | None, name: str) -> float:
 
 
 def _instructor_report(reason: UngradableReason, tests_run: int) -> str:
+    programs = describe_programs(
+        reason.programs, already_shown=reason.message, for_instructor=True,
+    )
     return (
         f"{instructor_summary(reason)}"
         f"Tests that ran: {tests_run}\n\n"
         f"{reason.error_type}: {reason.message}\n\n"
-        f"{reason.traceback}"
+        f"{reason.traceback}\n{programs}"
     )

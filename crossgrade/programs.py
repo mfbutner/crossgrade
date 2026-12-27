@@ -44,6 +44,18 @@ class ProgramRunner:
         self._in_test = False
         return (*self._class_programs, *self._current)
 
+    def leading_to(self, where: str) -> tuple[ProgramRun, ...]:
+        """The student programs that explain a problem in the running test or class hook.
+
+        `where` is unittest's ID for it, such as "setUpClass (platforms.x.TestTotal)".
+        """
+        if self._in_test:
+            return (*self._class_programs, *self._current)
+        return tuple(
+            program for owner, program in self._outside
+            if where.endswith(f"({owner.__module__}.{owner.__qualname__})")
+        )
+
     def run(
         self, test_class: type, request: Request, *, hide_details: bool, is_compile: bool,
     ) -> ProgramResult:

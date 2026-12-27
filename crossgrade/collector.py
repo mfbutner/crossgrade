@@ -3,6 +3,7 @@
 import inspect
 import unittest
 from collections.abc import Mapping
+from dataclasses import replace
 from types import CodeType, FunctionType, MethodType, TracebackType
 from typing import Any, override
 
@@ -46,6 +47,8 @@ class Collector(unittest.TestResult):
     def halt(self, exc: BaseException, *, phase: str, where: str | None = None) -> None:
         """Stop the run. Only the first problem is reported to the platform."""
         reason = self._attributor.reason(exc, phase=phase, where=where)
+        if self._programs is not None and where is not None:
+            reason = replace(reason, programs=self._programs.leading_to(where))
         self._log.ungradable(reason)
         if self._reason is None:
             self._reason = reason

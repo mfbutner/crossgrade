@@ -76,7 +76,12 @@ class Outcome:
         assert self.exit_code == 0
         assert self.results["score"] == score, self.stdout
         assert self.results["output"] == ""
-        assert {test["visibility"] for test in self.tests} == {"visible"}
+        for test in self.tests:
+            if test["name"].endswith(" (hidden from students)"):
+                assert test["visibility"] == "hidden"
+                assert (test["score"], test["max_score"]) == (0, 0)
+            else:
+                assert test["visibility"] == "visible"
 
     def assert_ungradable(self, *instructor_sees: str) -> None:
         """A zero, a visible message, and nothing else the student can see."""

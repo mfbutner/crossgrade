@@ -132,6 +132,49 @@ class TestSlow(CrossgradeTestCase):
     assert ("SECRET_ARGUMENT" in message) is not hidden
     assert ("hello SECRET_INPUT" in message) is not hidden
     assert "hello SECRET_INPUT" in outcome.stdout
+    explanation = outcome.tests[0]["output"]
+    assert "SECRET_ARGUMENT" in explanation
+    assert "stdout:\nhello SECRET_INPUT" in explanation
+
+
+def test_an_instructor_error_in_setupclass_shows_only_that_class_s_programs(
+    grade: Grade,
+) -> None:
+    outcome = grade(
+        """
+class TestA(CrossgradeTestCase):
+    def test_a(self): pass
+    @classmethod
+    def tearDownClass(cls): cls.run_student_program("python3 student.py", stdin="4")
+
+class TestB(CrossgradeTestCase):
+    @classmethod
+    def setUpClass(cls):
+        result = cls.run_student_program("python3 student.py", stdin="21", hide_details=True)
+        assert result.stdout == "wrong"
+    def test_b(self): pass
+""",
+        student=DOUBLES,
+    )
+    outcome.assert_ungradable("Phase: setUpClass", "stdin:\n21\nstdout:\n42")
+    assert "stdout:\n8" not in outcome.tests[0]["output"]
+    assert "42" not in outcome.results["output"]
+
+
+def test_an_instructor_error_in_a_test_shows_the_programs_behind_it(grade: Grade) -> None:
+    outcome = grade(
+        """
+class TestA(CrossgradeTestCase):
+    @classmethod
+    def setUpClass(cls): cls.run_student_program("python3 student.py", stdin="4")
+    def test_a(self):
+        self.run_student_program("python3 student.py", stdin="21", hide_details=True)
+        raise UngradableInstructorError("broken")
+""",
+        student=DOUBLES,
+    )
+    outcome.assert_ungradable("Phase: test", "stdout:\n8", "stdout:\n42")
+    assert "42" not in outcome.results["output"]
 
 
 def test_a_program_run_in_setupclass_is_shown_in_each_failure_of_that_class_only(
@@ -241,7 +284,7 @@ class TestCompile(CrossgradeTestCase):
     assert "didn't compile" in outcome.test("test_silent")["output"]
 
 
-def test_hidden_details_reach_only_the_log_and_the_test(grade: Grade) -> None:
+def test_hidden_details_reach_only_the_instructor_and_the_test(grade: Grade) -> None:
     outcome = grade(
         """
 class TestHidden(CrossgradeTestCase):
@@ -257,9 +300,46 @@ class TestHidden(CrossgradeTestCase):
     )
     outcome.assert_graded(0)
     assert "exited with code 4" in outcome.test("test_a")["output"]
-    assert "SECRET" not in str(outcome.results)
+    details = outcome.test("test_a (hidden from students)")
+    assert details["visibility"] == "hidden"
+    assert "in test_a" in details["output"], "it has the traceback"
     for secret in ("ARG", "STDIN", "ENV", "OUT_STDIN", "ERR"):
         assert f"{secret}_SECRET" in outcome.stdout
+        assert f"{secret}_SECRET" in details["output"]
+    outcome.tests.remove(details)
+    assert "SECRET" not in str(outcome.results)
+
+
+HIDES_DETAILS = """
+class TestHidden(CrossgradeTestCase):
+    def double(self, number, **options):
+        return self.run_student_program("python3 student.py", stdin=number, **options).stdout
+
+    def test_a_hidden(self): self.assertTrue(self.double("2", hide_details=True) == "5\\n")
+    def test_b_passes(self): self.assertTrue(self.double("3", hide_details=True) == "6\\n")
+    def test_c_shown(self): self.assertTrue(self.double("4") == "9\\n")
+"""
+
+
+def test_only_a_failure_with_hidden_details_gets_a_hidden_entry_after_it(grade: Grade) -> None:
+    outcome = grade(HIDES_DETAILS, student=DOUBLES)
+    outcome.assert_graded(33.33)
+    assert [test["name"] for test in outcome.tests] == [
+        "test_a_hidden", "test_a_hidden (hidden from students)", "test_b_passes", "test_c_shown",
+    ]
+    details = outcome.tests[1]
+    assert (details["score"], details["max_score"]) == (0, 0)
+    assert "stdout:\n4" in details["output"]
+
+
+def test_hidden_details_are_kept_when_a_later_test_stops_the_run(grade: Grade) -> None:
+    outcome = grade(
+        HIDES_DETAILS + "    def test_d_stops(self): raise UngradableSubmissionError('stop')\n",
+        student=DOUBLES,
+    )
+    assert "stdout:\n4" in outcome.test("test_a_hidden (hidden from students)")["output"]
+    assert {test["visibility"] for test in outcome.tests} == {"hidden"}
+    assert "Tests that ran: 3" in outcome.tests[0]["output"]
 
 
 def test_ways_to_write_a_command(grade: Grade) -> None:

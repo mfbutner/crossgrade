@@ -93,7 +93,7 @@ Some advice:
 
 A failed test shows its message, then each student program the test ran: the command, added variables, stdin, stdout, stderr and how it ended. Student programs its class ran in `setUpClass` come first. Text past 10,000 characters is shortened.
 
-`hide_details=True` leaves only how the student program ended. Your test still gets the full result, and the autograder output that only you can see has the details. It doesn't change your own assertion messages, and `assertEqual(result.stdout, expected)` shows both values.
+`hide_details=True` leaves only how the student program ended. Your test still gets the full result. If the test fails, a hidden entry worth 0 points comes right after it on Gradescope, with the details and the traceback. Only you can see it. The option doesn't change your own assertion messages, and `assertEqual(result.stdout, expected)` shows both values.
 
 ### Known limits
 
@@ -118,7 +118,7 @@ A failed test shows its message, then each student program the test ran: the com
 | `raise UngradableInstructorError("...")` | The run stops. The student is told it isn't their fault. |
 | Anything else, such as a bug in the test | The run stops. The student is told it isn't their fault. |
 
-A run that stops shows a 0 on Gradescope with a message saying it isn't a grade. A hidden test entry and the autograder output give you the full traceback.
+A run that stops shows a 0 on Gradescope with a message saying it isn't a grade. A hidden test entry gives you the full traceback and the student programs that led up to the problem, with nothing hidden. The autograder output has them too.
 
 Three cases need care:
 
