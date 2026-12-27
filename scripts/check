@@ -1,0 +1,42 @@
+#!/bin/sh
+# Run every check: pyright, the local tests, and the same tests in the Gradescope image.
+# They run at the same time. Each one's output is printed only if it fails.
+cd "$(dirname "$0")/.." || exit 1
+logs=$(mktemp -d) || exit 1
+trap 'rm -rf "$logs"' EXIT
+
+workers=$(($(getconf _NPROCESSORS_ONLN) * 3 / 4))
+[ "$workers" -ge 4 ] || workers=4
+
+start() {
+    name=$1
+    shift
+    names="$names $name"
+    { "$@" >"$logs/$name" 2>&1; echo $? >"$logs/$name.status"; } &
+}
+
+uv sync --quiet || exit 1
+# Build first, so that each test worker's own build finds everything cached.
+if ! docker build -t crossgrade-gradescope:test -f docker/gradescope/Dockerfile . \
+    >"$logs/build" 2>&1; then
+    cat "$logs/build"
+    echo "FAILED: the Gradescope image didn't build"
+    exit 1
+fi
+
+start pyright uv run pyright
+start local uv run pytest -q -n 2
+start container uv run pytest -q -m docker -n "$workers"
+wait
+
+failed=0
+for name in $names; do
+    if [ "$(cat "$logs/$name.status")" = 0 ]; then
+        echo "passed: $name ($(grep . "$logs/$name" | tail -n 1))"
+    else
+        failed=1
+        cat "$logs/$name"
+        echo "FAILED: $name"
+    fi
+done
+exit "$failed"

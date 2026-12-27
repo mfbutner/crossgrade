@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import Grade, write_course
+from conftest import Grade, docker_run, write_course
 
 pytestmark = pytest.mark.docker
 
@@ -340,10 +340,8 @@ def in_container(
 ) -> subprocess.CompletedProcess[str]:
     course = tmp_path / "course"
     write_course(course, suite)
-    return subprocess.run(
-        ["docker", "run", "--rm", "--pids-limit", "512", *options,
-         "-v", f"{course}:/crossgrade/course:ro", image, "bash", "-c", script],
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120,
+    return docker_run(
+        *options, "-v", f"{course}:/crossgrade/course:ro", image, "bash", "-c", script,
     )
 
 

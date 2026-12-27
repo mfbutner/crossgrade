@@ -9,6 +9,7 @@ import os
 import shutil
 import subprocess
 import sys
+import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -146,23 +147,37 @@ def run_local(course: Path, root: Path, **env: str) -> subprocess.CompletedProce
     )
 
 
+def docker_run(*args: str, timeout: float = 120) -> subprocess.CompletedProcess[str]:
+    """`docker run` with a limit on processes, so a fork storm stays in the container.
+
+    Stopping the `docker` command leaves its container running, so this always
+    removes the container too.
+    """
+    name = f"crossgrade-test-{uuid.uuid4().hex}"
+    try:
+        return subprocess.run(
+            ["docker", "run", "--rm", "--name", name, "--pids-limit", "512", *args],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=timeout,
+        )
+    finally:
+        # Fails harmlessly if the container has already removed itself.
+        subprocess.run(["docker", "rm", "--force", name], capture_output=True)
+
+
 def run_docker(course: Path, root: Path) -> subprocess.CompletedProcess[str]:
     """Gradescope's documented local command, with the course mounted over the image's.
 
-    The process limit keeps a fork storm away from the developer's machine. The
-    variables are ones Gradescope sets, which student processes must not see.
+    The variables are ones Gradescope sets, which student processes must not see.
     """
     metadata = root / "metadata.json"  # Not where a submission's link could lead.
     metadata.write_text("HARNESS_SECRET")
-    return subprocess.run(
-        ["docker", "run", "--rm", "--pids-limit", "512",
-         "-v", f"{metadata}:/autograder/submission_metadata.json:ro",
-         "-e", "BASIC_AUTH=HARNESS_SECRET", "-e", "SUBMISSION_URL=HARNESS_SECRET",
-         "-v", f"{root / 'submission'}:/autograder/submission",
-         "-v", f"{root / 'results'}:/autograder/results",
-         "-v", f"{course}:/crossgrade/course:ro",
-         IMAGE, "/autograder/run_autograder"],
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120,
+    return docker_run(
+        "-v", f"{metadata}:/autograder/submission_metadata.json:ro",
+        "-e", "BASIC_AUTH=HARNESS_SECRET", "-e", "SUBMISSION_URL=HARNESS_SECRET",
+        "-v", f"{root / 'submission'}:/autograder/submission",
+        "-v", f"{root / 'results'}:/autograder/results",
+        "-v", f"{course}:/crossgrade/course:ro",
+        IMAGE, "/autograder/run_autograder",
     )
 
 

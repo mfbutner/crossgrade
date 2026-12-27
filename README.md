@@ -170,9 +170,11 @@ To update an autograder, push the new image under the same tag. In our one check
 ## Work on Crossgrade
 
 ```bash
+scripts/check                    # everything below, at the same time
+
 uv run pytest                    # local tests
 uv run pytest -m docker -n 6     # the same tests in the image
 uv run pyright
 ```
 
-[SPEC.md](SPEC.md) is the full design, most of which isn't built yet. [GLOSSARY.md](GLOSSARY.md) and [docs/adr](docs/adr) take precedence over it.
+[SPEC.md](SPEC.md) is the full design, most of which isn't built yet. The list at its top says what is. [GLOSSARY.md](GLOSSARY.md) and [docs/adr](docs/adr) take precedence over it.

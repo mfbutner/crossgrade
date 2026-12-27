@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from conftest import (
-    DECLARATION, PROJECTIONS, SUITE_HEADER, Grade, run_local, write_files,
+    DECLARATION, PROJECTIONS, SUITE_HEADER, Grade, docker_run, run_local, write_files,
 )
 
 PASSING = """
@@ -174,11 +174,10 @@ def test_a_second_run_does_not_see_the_first_runs_files(tmp_path: Path) -> None:
 def test_a_second_run_in_one_container_starts_clean(tmp_path: Path, image: str) -> None:
     course = make_course(tmp_path / "course", LEAVES_A_FILE)
     run = "/autograder/run_autograder && grep '\"score\": 100' /autograder/results/results.json"
-    done = subprocess.run(
-        ["docker", "run", "--rm", "-v", f"{course}:/crossgrade/course:ro", image, "bash", "-c",
-         f"mkdir -p /autograder/submission /autograder/results && {run} && "
-         f"test -e /student/submission/a.out && {run}"],
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    done = docker_run(
+        "-v", f"{course}:/crossgrade/course:ro", image, "bash", "-c",
+        f"mkdir -p /autograder/submission /autograder/results && {run} && "
+        f"test -e /student/submission/a.out && {run}",
     )
     assert done.returncode == 0, done.stdout
 

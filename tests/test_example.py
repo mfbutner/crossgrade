@@ -3,11 +3,12 @@
 import json
 import shutil
 import subprocess
+import uuid
 from pathlib import Path
 
 import pytest
 
-from conftest import IMAGE, REPO, run_local
+from conftest import IMAGE, REPO, docker_run, run_local
 
 EXAMPLES = REPO / "examples"
 EXPECTED = {
@@ -16,6 +17,7 @@ EXPECTED = {
     ("gradescope", "ungradable"): (0, {"failed"}, "stats.py is not valid Python"),
     ("gradescope_c", "passing"): (100, {"passed"}, ""),
     ("gradescope_c", "hostile"): (75, {"passed", "failed"}, ""),
+    ("gradescope_c", "wrong_sum"): (0, {"failed"}, ""),
     ("gradescope_c", "does_not_compile"): (0, {"failed"}, "undeclared"),
 }
 
@@ -26,6 +28,12 @@ def check(results_path: Path, course: str, fixture: str) -> None:
     assert results["score"] == score
     assert {test["status"] for test in results["tests"]} == statuses
     assert output in results["output"]
+    if fixture == "wrong_sum":
+        shown, hidden = results["tests"][:2]
+        assert "Your instructor has hidden the details" in shown["output"]
+        assert "stdin" not in shown["output"]
+        assert hidden["visibility"] == "hidden"
+        assert "stdout:\n999" in hidden["output"]
 
 
 @pytest.mark.parametrize(("course", "fixture"), EXPECTED)
@@ -48,11 +56,11 @@ def test_the_example_image(tmp_path: Path, image: str, course: str) -> None:
         results = tmp_path / fixture
         results.mkdir()
         submission = EXAMPLES / course / "fixtures" / fixture / "submission"
-        subprocess.run([
-            "docker", "run", "--rm",
+        docker_run(
             "-v", f"{submission}:/autograder/submission",
             "-v", f"{results}:/autograder/results",
-            example_image, "/autograder/run_autograder"], check=True)
+            example_image, "/autograder/run_autograder",
+        ).check_returncode()
         check(results / "results.json", course, fixture)
         if fixture == "hostile":
             text = (results / "results.json").read_text()
@@ -62,10 +70,19 @@ def test_the_example_image(tmp_path: Path, image: str, course: str) -> None:
 
 @pytest.mark.docker
 def test_gradescopes_own_scripts_still_have_their_python(image: str) -> None:
-    done = subprocess.run(
-        ["docker", "run", "--rm", image, "bash", "-c",
-         "python3 -c 'import sys, requests, grequests; print(sys.version_info[:2])' && "
-         "python3 -m py_compile /autograder/harness.py /autograder/update_harness.py"],
-        capture_output=True, text=True,
+    done = docker_run(
+        image, "bash", "-c",
+        "python3 -c 'import sys, requests, grequests; print(sys.version_info[:2])' && "
+        "python3 -m py_compile /autograder/harness.py /autograder/update_harness.py",
     )
-    assert done.stdout.strip() == "(3, 10)", done.stderr
+    assert done.stdout.strip().splitlines()[-1] == "(3, 10)", done.stdout
+
+
+@pytest.mark.docker
+def test_a_container_that_times_out_is_removed(image: str) -> None:
+    label = f"crossgrade-timeout={uuid.uuid4().hex}"
+    with pytest.raises(subprocess.TimeoutExpired):
+        docker_run("--label", label, image, "sleep", "100", timeout=5)
+    left = subprocess.run(["docker", "ps", "--all", "--quiet", "--filter", f"label={label}"],
+                          capture_output=True, text=True, check=True)
+    assert left.stdout == ""
