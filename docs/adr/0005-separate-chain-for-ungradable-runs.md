@@ -4,7 +4,7 @@ A plausible score from broken grading code is worse than no score. An ungradable
 
 ## Consequences
 
-- The ungradable chain leaves tests in execution order, so the last entry is the last test that finished.
+- The ungradable chain leaves tests in execution order, so the last entry belongs to the last test that finished. On Gradescope, that can be the hidden entry with that test's details (ADR 0018).
 - If the ungradable chain or an emitter fails, the adapter's emergency writer reports the run. There is no third chain.
 
 Full reasoning: [SPEC.md](../../SPEC.md) §3 "`ProjectionSet`", §5 (reliability requirements).

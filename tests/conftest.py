@@ -76,7 +76,12 @@ class Outcome:
     def assert_graded(self, score: float) -> None:
         assert self.exit_code == 0
         assert self.results["score"] == score, self.stdout
-        assert self.results["output"] == ""
+        # Gradescope withholds the score if any test is hidden, so the message has it.
+        has_hidden = any(test["visibility"] == "hidden" for test in self.tests)
+        assert self.results["output"] == (
+            f"Autograder score: {score} / 100. Gradescope shows \"-\" for this until grades "
+            "are published." if has_hidden else ""
+        )
         for test in self.tests:
             if test["name"].endswith(" (hidden from students)"):
                 assert test["visibility"] == "hidden"

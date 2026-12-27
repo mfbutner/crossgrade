@@ -14,5 +14,7 @@ When a test fails, the student sees each student program that test ran: the comm
 - `hide_details` doesn't cover a test's own assertion messages. `assertEqual(result.stdout, expected)` still shows both values.
 - The test always receives the complete result, and the instructor's hidden log always has the details of failed tests and of student programs run in `setUpClass`.
 - On Gradescope, a failed test with hidden details is followed by a hidden entry worth 0 points that has them, so an instructor doesn't have to search the log. If the run stops, the hidden entry that explains why has them. `results.json` therefore contains hidden details, and only an entry's `visibility` keeps them from the student.
+- Gradescope shows students "-" instead of their autograder score while any test is hidden, until grades are published. We saw this in December 2026. When we add a hidden entry, the message above the tests therefore gives the total score. We leave it out if the course hid a test itself, because the total could reveal that test's result.
+- Each entry's text, and the message above the tests, is limited to 20,000 characters, because what `setUpClass` ran is repeated in every failed test of the class. The log has the rest.
 
 Full reasoning: [SPEC.md](../../SPEC.md) §8 "What the student sees".

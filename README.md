@@ -91,9 +91,9 @@ Some advice:
 
 ### What the student sees
 
-A failed test shows its message, then each student program the test ran: the command, added variables, stdin, stdout, stderr and how it ended. Student programs its class ran in `setUpClass` come first. Text past 10,000 characters is shortened.
+A failed test shows its message, then each student program the test ran: the command, added variables, stdin, stdout, stderr and how it ended. Student programs its class ran in `setUpClass` come first. Each text past 10,000 characters is shortened, and so is a test's whole output, or the message above the tests, past 20,000.
 
-`hide_details=True` leaves only how the student program ended. Your test still gets the full result. If the test fails, a hidden entry worth 0 points comes right after it on Gradescope, with the details and the traceback. Only you can see it. The option doesn't change your own assertion messages, and `assertEqual(result.stdout, expected)` shows both values.
+`hide_details=True` leaves only how the student program ended. Your test still gets the full result. If the test fails, a hidden entry worth 0 points comes right after it on Gradescope, with the details and the traceback. Only you can see it. Gradescope then shows the student "-" as their autograder score until you publish grades, so a message above the tests tells them the score, unless you hid a test yourself. The option doesn't change your own assertion messages, and `assertEqual(result.stdout, expected)` shows both values.
 
 ### Known limits
 
@@ -103,6 +103,7 @@ A failed test shows its message, then each student program the test ran: the com
 - Student programs can use the network, so one could send its input elsewhere.
 - Files left in `student_dir`, `/tmp` or the `student` user's home directory stay there for later tests.
 - Links that lead out of the submission aren't allowed, so a student program can't create a Python virtual environment.
+- Use `setUpClass`, not `setUpModule`, to run a student program that several tests check. One that runs while a file is imported isn't listed under any test, one that `setUpModule` runs is listed only under failed tests in the file's first class, and one that `tearDownModule` runs is listed under the next file's.
 - If you forget `hide_details=True`, that test's input is revealed.
 - In a pipe, the exit code is the last command's. If `./main` crashes in `./main | sort`, the exit code is 0 and only stderr shows the crash. `hide_details=True` hides that from the student.
 - Only time and output are limited. Memory, processes and disk space aren't.

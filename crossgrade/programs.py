@@ -1,13 +1,14 @@
 """Runs student programs for tests, and records them for the people who read the results."""
 
 import shlex
-from collections.abc import Mapping
+import unittest
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
 
 from crossgrade.errors import StudentProgramError
 from crossgrade.isolation import Execution, Isolation, Request
 from crossgrade.log import InstructorLog
-from crossgrade.messages import describe_programs
+from crossgrade.messages import describe_programs, shorten
 from crossgrade.result import ProgramResult, ProgramRun
 
 MAX_OUTPUT = 10_000_000
@@ -23,19 +24,44 @@ class ProgramRunner:
         self._log = log
         self._in_test = False
         self._current: list[ProgramRun] = []
-        # Those run outside a test, with the class that ran each one.
-        self._outside: list[tuple[type, ProgramRun]] = []
-        self._class: type | None = None
+        # Those run outside a test, since the last test finished.
+        self._outside: list[ProgramRun] = []
+        # How many of those came before the last class finished. The rest belong to the
+        # class being set up. It is `None` from a class's first test until it finishes.
+        self._before_finish: int | None = 0
         self._class_programs: tuple[ProgramRun, ...] = ()
+        self._finished: list[type[unittest.TestCase]] = []
 
-    def start_test(self, test_class: type) -> None:
-        if self._outside or test_class is not self._class:
-            # What the previous class ran in its tearDownClass is in here too.
-            self._class_programs = tuple(
-                program for owner, program in self._outside if owner is test_class
-            )
-            self._class = test_class
+    def start_run(self, test_classes: Iterable[type[unittest.TestCase]]) -> None:
+        for test_class in test_classes:
+            self._mark_end_of(test_class)
+        # What ran while modules were imported doesn't belong to the first class.
+        self._before_finish = len(self._outside)
+
+    def _mark_end_of(self, test_class: type[unittest.TestCase]) -> None:
+        """Ask unittest to say when this class has finished.
+
+        The first class cleanup added is the last to run, and it runs after
+        `tearDownClass`. So it separates what one class's `tearDownClass` ran from what
+        the next one's `setUpClass` did. unittest has no public way to ask which of them
+        is running.
+        """
+        # Not test_class.addClassCleanup, because a course could override that.
+        unittest.TestCase.addClassCleanup.__func__(test_class, self._finish_class, test_class)
+
+    def _finish_class(self, test_class: type[unittest.TestCase]) -> None:
+        self._finished.append(test_class)
+        self._before_finish = len(self._outside)
+
+    def start_test(self) -> None:
+        if self._before_finish is not None:
+            self._class_programs = tuple(self._outside[self._before_finish:])
             self._outside = []
+            self._before_finish = None
+        # A module's load_tests can return to a class later, so it needs a new mark. It
+        # must be added now, before the class's own setUpClass adds any cleanups.
+        while self._finished:
+            self._mark_end_of(self._finished.pop())
         self._current = []
         self._in_test = True
 
@@ -44,20 +70,21 @@ class ProgramRunner:
         self._in_test = False
         return (*self._class_programs, *self._current)
 
-    def leading_to(self, where: str) -> tuple[ProgramRun, ...]:
-        """The student programs that explain a problem in the running test or class hook.
-
-        `where` is unittest's ID for it, such as "setUpClass (platforms.x.TestTotal)".
-        """
+    def leading_to_problem(self) -> tuple[ProgramRun, ...]:
+        """The student programs that explain a problem that is stopping the run now."""
         if self._in_test:
             return (*self._class_programs, *self._current)
-        return tuple(
-            program for owner, program in self._outside
-            if where.endswith(f"({owner.__module__}.{owner.__qualname__})")
-        )
+        if self._before_finish is not None:
+            in_next_class = tuple(self._outside[self._before_finish:])
+            if in_next_class:
+                return in_next_class
+        # Either a class is finishing, or the next one failed before running anything.
+        # unittest reports a failed class cleanup only after all of them have run, so
+        # these can look the same. Showing too much is better than leaving some out.
+        return (*self._class_programs, *self._outside)
 
     def run(
-        self, test_class: type, request: Request, *, hide_details: bool, is_compile: bool,
+        self, request: Request, *, hide_details: bool, is_compile: bool,
     ) -> ProgramResult:
         done = self._isolation.execute(request)
         result = done.result
@@ -70,17 +97,18 @@ class ProgramRunner:
                 f"Your code didn't compile. The compiler {run.ending} and printed nothing."
             )
         if message is not None or not is_compile:
-            self._record(test_class, run)
+            self._record(run)
         if message is not None:
             raise StudentProgramError(message, result=result, run=run)
         return result
 
-    def _record(self, test_class: type, run: ProgramRun) -> None:
+    def _record(self, run: ProgramRun) -> None:
         if self._in_test:
             self._current.append(run)
             return
-        run = replace(run, before_tests=True)
-        self._outside.append((test_class, run))
+        when = "after the tests" if self._before_finish is None else "before the tests"
+        run = replace(run, when=when)
+        self._outside.append(run)
         self._log.write(describe_programs([run], for_instructor=True))
 
     def _describe(
@@ -114,9 +142,4 @@ class ProgramRunner:
 
 
 def _shorten(text: str) -> str:
-    """Keep both ends, since an error is usually at the end."""
-    if len(text) <= _MAX_SHOWN:
-        return text
-    half = _MAX_SHOWN // 2
-    left_out = f"{len(text) - 2 * half:,}"
-    return f"{text[:half]}\n[... {left_out} characters left out ...]\n{text[-half:]}"
+    return shorten(text, _MAX_SHOWN)

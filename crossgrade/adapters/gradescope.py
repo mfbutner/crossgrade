@@ -11,7 +11,7 @@ from pathlib import Path
 
 from crossgrade.errors import CrossgradeError, UngradableSubmissionError
 from crossgrade.isolation import Isolation, StudentUser, find_escapes, lock_down
-from crossgrade.messages import instructor_summary, student_message
+from crossgrade.messages import MAX_TEXT, instructor_summary, shorten, student_message
 from crossgrade.platforms import GRADESCOPE
 from crossgrade.result import UngradableReason
 
@@ -107,16 +107,17 @@ class GradescopeAdapter:
                 "score": 0,
                 "visibility": "visible",
                 "stdout_visibility": "hidden",
-                "output": student_message(reason),
+                "output": shorten(student_message(reason), MAX_TEXT),
                 "tests": [{
                     "name": "Why this run is ungradable",
                     "score": 0,
                     "max_score": 0,
                     "status": "failed",
                     "visibility": "hidden",
-                    "output": (
+                    "output": shorten(
                         f"{instructor_summary(reason)}\n"
-                        f"{reason.error_type}: {reason.message}\n\n{reason.traceback}"
+                        f"{reason.error_type}: {reason.message}\n\n{reason.traceback}",
+                        MAX_TEXT,
                     ),
                 }],
             }, indent=2).encode()

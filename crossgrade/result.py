@@ -63,8 +63,8 @@ class ProgramRun:
     """Such as "crashed: segmentation fault"."""
     hide_details: bool
     is_compile: bool
-    before_tests: bool = False
-    """Whether the test's class ran it in `setUpClass`."""
+    when: str | None = None
+    """When it ran, such as "before the tests", or `None` if a test ran it."""
     instructor_note: str = ""
 
 
@@ -107,8 +107,10 @@ class UngradableReason:
     traceback: str
     program: ProgramRun | None = None
     """The student program that stopped the run, if one did."""
-    programs: tuple[ProgramRun, ...] = ()
-    """Every student program that led up to the problem, for the instructor only."""
+    programs_leading_to_it: tuple[ProgramRun, ...] = ()
+    """The student programs that explain the problem, for the instructor only."""
+    earlier_failure: Failure | None = None
+    """How the test had already failed, if its `tearDown` or cleanup stopped the run."""
 
 
 @dataclass(frozen=True, kw_only=True)

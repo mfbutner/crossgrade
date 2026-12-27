@@ -75,7 +75,8 @@ def test_gradescopes_own_scripts_still_have_their_python(image: str) -> None:
         "python3 -c 'import sys, requests, grequests; print(sys.version_info[:2])' && "
         "python3 -m py_compile /autograder/harness.py /autograder/update_harness.py",
     )
-    assert done.stdout.strip().splitlines()[-1] == "(3, 10)", done.stdout
+    assert done.returncode == 0, done.stdout
+    assert "(3, 10)" in done.stdout.splitlines()  # Among warnings, in either order.
 
 
 @pytest.mark.docker

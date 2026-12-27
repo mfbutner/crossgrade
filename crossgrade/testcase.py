@@ -70,7 +70,6 @@ class CrossgradeTestCase(unittest.TestCase):
         nested too deeply to check.
         """
         return cls._programs.run(
-            cls,
             Request(command=command, shell=shell, stdin=stdin, timeout=timeout, cwd=cwd,
                     env=env, max_output=max_output),
             hide_details=hide_details, is_compile=False,
@@ -89,7 +88,6 @@ class CrossgradeTestCase(unittest.TestCase):
         The student always sees that output, even if `hide_details` is true.
         """
         return cls._programs.run(
-            cls,
             Request(command=command, shell=shell, stdin=stdin, timeout=timeout, cwd=cwd,
                     env=env, max_output=max_output),
             hide_details=hide_details, is_compile=True,

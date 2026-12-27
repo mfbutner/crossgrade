@@ -67,8 +67,8 @@ def describe_programs(
 
 def _describe(run: ProgramRun, already_shown: str, for_instructor: bool) -> str:
     title = "Compiling" if run.is_compile else "Student program"
-    if run.before_tests:
-        title += ", run before the tests"
+    if run.when is not None:
+        title += f", run {run.when}"
     lines = [f"--- {title} ---"]
     if run.hide_details and not for_instructor:
         lines += [f"How it ended: {run.ending}", "Your instructor has hidden the details."]
@@ -89,6 +89,20 @@ def _describe(run: ProgramRun, already_shown: str, for_instructor: bool) -> str:
         else:
             lines.append(f"{name}:\n{text.removesuffix('\n')}")
     return "\n".join(lines)
+
+
+# For one block of text in the results. What a class's setUpClass ran is repeated in each of
+# its failed tests, so without a limit the file could grow to many megabytes.
+MAX_TEXT = 20_000
+
+
+def shorten(text: str, limit: int) -> str:
+    """Keep both ends, since an error is usually at the end."""
+    if len(text) <= limit:
+        return text
+    half = limit // 2
+    left_out = f"{len(text) - 2 * half:,}"
+    return f"{text[:half]}\n[... {left_out} characters left out ...]\n{text[-half:]}"
 
 
 def _exception_text(name: str, message: str) -> str:

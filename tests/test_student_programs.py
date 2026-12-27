@@ -137,7 +137,7 @@ class TestSlow(CrossgradeTestCase):
     assert "stdout:\nhello SECRET_INPUT" in explanation
 
 
-def test_an_instructor_error_in_setupclass_shows_only_that_class_s_programs(
+def test_an_instructor_error_in_setupclass_shows_only_that_class_s_student_programs(
     grade: Grade,
 ) -> None:
     outcome = grade(
@@ -161,7 +161,7 @@ class TestB(CrossgradeTestCase):
     assert "42" not in outcome.results["output"]
 
 
-def test_an_instructor_error_in_a_test_shows_the_programs_behind_it(grade: Grade) -> None:
+def test_an_instructor_error_in_a_test_shows_the_student_programs_behind_it(grade: Grade) -> None:
     outcome = grade(
         """
 class TestA(CrossgradeTestCase):
@@ -609,3 +609,397 @@ class TestAny(CrossgradeTestCase):
 """)
     is_local = request.node.name.endswith("[local]")
     assert ("Isolation is off" in outcome.stdout) is is_local
+
+
+SLOW = "print('hello ' + input(), flush=True)\nwhile True: pass\n"
+TIMES_OUT = """run_student_program("python3 student.py", stdin="SECRET", timeout=1, hide_details=True)"""
+
+
+@pytest.mark.parametrize("suite", [
+    f"""
+def setUpModule(): CrossgradeTestCase.{TIMES_OUT}
+class TestA(CrossgradeTestCase):
+    def test_a(self): pass
+""",
+    f"""
+CrossgradeTestCase.{TIMES_OUT}
+class TestA(CrossgradeTestCase):
+    def test_a(self): pass
+""",
+    f"""
+class Base(CrossgradeTestCase):
+    @classmethod
+    def helper(cls): cls.{TIMES_OUT}
+class TestA(CrossgradeTestCase):
+    @classmethod
+    def setUpClass(cls): Base.helper()
+    def test_a(self): pass
+""",
+], ids=["setUpModule", "import", "another class"])
+def test_a_stopped_run_always_shows_the_instructor_the_student_program(
+    grade: Grade, suite: str,
+) -> None:
+    outcome = grade(suite, student=SLOW)
+    outcome.assert_ungradable("stdin:\nSECRET\nstdout:\nhello SECRET")
+    assert "SECRET" not in outcome.results["output"]
+
+
+def test_a_student_program_run_through_another_class_belongs_to_the_class_being_set_up(
+    grade: Grade,
+) -> None:
+    outcome = grade(
+        """
+class Base(CrossgradeTestCase):
+    @classmethod
+    def double(cls, number):
+        return cls.run_student_program("python3 student.py", stdin=number, hide_details=True)
+
+class TestA(CrossgradeTestCase):
+    @classmethod
+    def setUpClass(cls): cls.result = Base.double("21")
+    def test_a(self): self.fail("no")
+
+class TestB(TestA):
+    @classmethod
+    def setUpClass(cls): super().setUpClass()
+    def test_b(self): self.fail("no")
+""",
+        student=DOUBLES,
+    )
+    outcome.assert_graded(0)
+    shown = [test for test in outcome.tests if test["visibility"] == "visible"]
+    hidden = [test for test in outcome.tests if test["visibility"] == "hidden"]
+    assert len(shown) == len(hidden) == 3
+    assert all(test["output"].count("run before the tests") == 1 for test in shown)
+    assert all(test["output"].count("stdout:\n42") == 1 for test in hidden)
+
+
+def test_a_failure_in_teardownclass_shows_what_setupclass_ran(grade: Grade) -> None:
+    outcome = grade(
+        """
+class TestA(CrossgradeTestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.result = cls.run_student_program("python3 student.py", stdin="21", hide_details=True)
+    @classmethod
+    def tearDownClass(cls):
+        cls.run_student_program("python3 student.py", stdin="4")
+        assert cls.result.stdout == "wrong"
+    def test_a(self): pass
+""",
+        student=DOUBLES,
+    )
+    outcome.assert_ungradable("Phase: tearDownClass", "run before the tests", "stdout:\n42",
+                              "run after the tests", "stdout:\n8")
+    assert "42" not in outcome.results["output"]
+
+
+def test_an_error_in_teardown_keeps_the_test_s_own_failure(grade: Grade) -> None:
+    outcome = grade("""
+class TestA(CrossgradeTestCase):
+    def test_a(self): self.fail("FIRST_PROBLEM")
+    def tearDown(self): raise RuntimeError("SECOND_PROBLEM")
+""")
+    outcome.assert_instructor_fault("FIRST_PROBLEM", "SECOND_PROBLEM")
+    assert "PROBLEM" not in outcome.results["output"]
+
+
+@pytest.mark.parametrize("definition", ["@classmethod\n    def setUpClass(): pass",
+                                        "def setUpClass(self): pass"])
+def test_a_setupclass_that_cannot_be_called_is_the_instructor_s_mistake(
+    grade: Grade, definition: str,
+) -> None:
+    grade(f"""
+class TestA(CrossgradeTestCase):
+    {definition}
+    def test_a(self): pass
+""").assert_instructor_fault("Fault: instructor", "TypeError")
+
+
+def test_the_score_is_not_given_away_when_a_course_hides_a_real_test(grade: Grade) -> None:
+    outcome = grade(
+        HIDES_DETAILS,
+        student=DOUBLES,
+        course={"platforms/gradescope/projections.py": """
+from dataclasses import replace
+
+from crossgrade.projection.common import denominate, sum_weighted
+from crossgrade.projection.projection_set import ProjectionSet
+from crossgrade.projection.transform import start
+from crossgrade.targets.gradescope import (
+    GradescopeModel, add_hidden_details, gradescope_ungradable, tell_withheld_total,
+)
+
+def hide_last(model):
+    *others, last = model.tests
+    return replace(model, tests=(*others, replace(last, visibility="hidden")))
+
+PROJECTIONS = ProjectionSet(
+    normal=(start(GradescopeModel) | sum_weighted() | denominate(100) | hide_last
+            | tell_withheld_total() | add_hidden_details()),
+    ungradable=start(GradescopeModel) | gradescope_ungradable(),
+)
+"""},
+    )
+    assert outcome.results["score"] == 33.33
+    assert outcome.results["output"] == ""
+
+
+def test_long_details_are_shortened_in_each_entry_but_not_in_the_log(grade: Grade) -> None:
+    outcome = grade(
+        """
+class TestA(CrossgradeTestCase):
+    def test_a(self):
+        for number in range(8):
+            self.run_student_program(["python3", "student.py", str(number)], hide_details=True)
+        self.fail("no")
+""",
+        student="import sys\nprint(f'START_{sys.argv[1]}' + 'x' * 9_000)\n",
+    )
+    outcome.assert_graded(0)
+    details = outcome.test("test_a (hidden from students)")["output"]
+    assert details.startswith("Traceback")
+    assert "characters left out" in details
+    assert "START_7" in details
+    assert len(details) < 21_000
+    assert "START_" not in outcome.test("test_a")["output"]
+    assert all(f"START_{number}" in outcome.stdout for number in range(8))
+
+
+def test_a_test_s_whole_output_is_shortened_only_past_its_limit(grade: Grade) -> None:
+    outcome = grade("""
+class TestA(CrossgradeTestCase):
+    def test_at_the_limit(self): self.fail("x" * 20_000)
+    def test_past_the_limit(self): self.fail("x" * 20_001)
+""")
+    assert outcome.test("test_at_the_limit")["output"] == "x" * 20_000
+    assert "[... 1 characters left out ...]" in outcome.test("test_past_the_limit")["output"]
+
+
+def test_a_super_call_in_a_class_hook_does_not_lose_the_class(grade: Grade) -> None:
+    outcome = grade(
+        """
+class TestA(CrossgradeTestCase):
+    @classmethod
+    def setUpClass(cls): pass
+    @classmethod
+    def tearDownClass(cls): pass
+    def test_a(self): pass
+
+class TestB(TestA):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        TestA.setUpClass()
+        cls.run_student_program("python3 student.py", stdin="21", hide_details=True)
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        raise RuntimeError
+    def test_b(self): self.fail("no")
+""",
+        student=DOUBLES,
+    )
+    outcome.assert_instructor_fault("Phase: tearDownClass", "stdout:\n42")
+    assert "stdout:\n42" in outcome.test("test_b (hidden from students)")["output"]
+    assert "42" not in outcome.results["output"] + outcome.test("test_b")["output"]
+
+
+def test_unusual_class_hooks_run_as_unittest_runs_them(grade: Grade) -> None:
+    """Each of these broke when Crossgrade wrapped the hooks to see which class was running."""
+    outcome = grade(
+        """
+from unittest import mock
+
+class TestA(CrossgradeTestCase):
+    def test_a(self): pass
+class Files(CrossgradeTestCase):
+    @classmethod
+    def setUpClass(cls): cls.files = "ready"
+class TestB(TestA, Files):
+    def test_b(self): self.assertEqual(self.files, "ready")
+
+class Helper:
+    @classmethod
+    def prepare(cls): cls.prepared_by = cls.__name__
+class TestC(CrossgradeTestCase):
+    setUpClass = Helper.prepare
+    def test_c(self): self.assertEqual(Helper.prepared_by, "Helper")
+
+class TestD(CrossgradeTestCase):
+    @classmethod
+    @mock.patch("os.getlogin")
+    def setUpClass(cls, getlogin):
+        cls.run_student_program("python3 student.py", stdin="21", hide_details=True)
+    def test_d(self): self.fail("no")
+""",
+        student=DOUBLES,
+    )
+    outcome.assert_graded(80)
+    assert "stdout:\n42" in outcome.test("test_d (hidden from students)")["output"]
+    assert "42" not in outcome.test("test_d")["output"]
+
+
+def test_a_library_error_before_a_class_hook_starts_is_the_instructor_s_mistake(
+    grade: Grade,
+) -> None:
+    grade("""
+from unittest import mock
+
+class TestA(CrossgradeTestCase):
+    @classmethod
+    @mock.patch("os.nonexistent", new=3)
+    def setUpClass(cls): pass
+    def test_a(self): pass
+""").assert_instructor_fault("Fault: instructor", "AttributeError")
+
+
+def test_a_failing_class_cleanup_shows_what_setupclass_ran(grade: Grade) -> None:
+    outcome = grade(
+        """
+class TestA(CrossgradeTestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.run_student_program("python3 student.py", stdin="21", hide_details=True)
+        cls.addClassCleanup(cls.clean_up)
+    @classmethod
+    def clean_up(cls):
+        cls.run_student_program("python3 student.py", stdin="4")
+        raise RuntimeError
+    def test_a(self): pass
+""",
+        student=DOUBLES,
+    )
+    outcome.assert_instructor_fault("run before the tests", "stdout:\n42",
+                                    "run after the tests", "stdout:\n8")
+    assert "42" not in outcome.results["output"]
+
+
+def test_a_student_exiting_in_teardownclass_still_shows_what_setupclass_ran(
+    grade: Grade,
+) -> None:
+    outcome = grade(
+        """
+class TestA(StudentTestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.run_student_program(["python3", "-c", "print(6 * 7)"], hide_details=True)
+    @classmethod
+    def tearDownClass(cls): import student
+    def test_a(self): pass
+""",
+        student="raise SystemExit\n",
+    )
+    outcome.assert_ungradable("stdout:\n42")
+    assert "42" not in outcome.results["output"]
+
+
+@pytest.mark.parametrize("course", [
+    {}, {"platforms/gradescope/projections.py": "raise ValueError('x' * 100_000)\n"},
+], ids=["usual writer", "emergency writer"])
+def test_a_huge_error_message_is_shortened(grade: Grade, course: dict[str, str]) -> None:
+    outcome = grade(
+        """
+class TestA(StudentTestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        import student
+    def test_a(self): pass
+""",
+        student="raise ValueError('x' * 100_000)\n", course=course,
+    )
+    texts = [outcome.results["output"], *(test["output"] for test in outcome.tests)]
+    assert all(len(text) < 21_000 for text in texts)
+    assert "not a grade" in outcome.results["output"]
+
+
+def test_a_student_program_run_in_setupmodule_is_listed_under_the_first_class(
+    grade: Grade,
+) -> None:
+    outcome = grade(
+        """
+def setUpModule(): CrossgradeTestCase.run_student_program("python3 student.py", stdin="21")
+class TestA(CrossgradeTestCase):
+    def test_a(self): self.fail("no")
+class TestB(CrossgradeTestCase):
+    def test_b(self): self.fail("no")
+""",
+        student=DOUBLES,
+    )
+    outcome.assert_graded(0)
+    assert "stdout:\n42" in outcome.test("test_a")["output"]
+    assert outcome.test("test_b")["output"] == "no"
+
+
+def test_a_class_that_load_tests_returns_to_keeps_its_student_programs_apart(
+    grade: Grade,
+) -> None:
+    outcome = grade(
+        """
+class TestA(CrossgradeTestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.run_student_program("python3 student.py", stdin="1")
+        cls.addClassCleanup(cls.run_student_program, "python3 student.py", stdin="4")
+    @classmethod
+    def tearDownClass(cls): cls.run_student_program("python3 student.py", stdin="2")
+    def test_first(self): pass
+    def test_last(self): self.fail("no")
+class TestB(CrossgradeTestCase):
+    @classmethod
+    def setUpClass(cls): cls.run_student_program("python3 student.py", stdin="3")
+    def test_b(self): self.fail("no")
+class TestC(CrossgradeTestCase):
+    def test_c(self): self.fail("no")
+
+def load_tests(loader, tests, pattern):
+    return unittest.TestSuite(
+        [TestA("test_first"), TestB("test_b"), TestA("test_last"), TestC("test_c")])
+""",
+        student=DOUBLES,
+    )
+    outcome.assert_graded(25)
+    shown = {name: outcome.test(name)["output"] for name in ("test_b", "test_last", "test_c")}
+    assert "stdout:\n6" in shown["test_b"]
+    assert "stdout:\n2" in shown["test_last"]
+    assert shown["test_c"] == "no"
+    assert all(output.count("Student program") <= 1 for output in shown.values())
+
+
+def test_a_course_s_own_addclasscleanup_is_left_alone(grade: Grade) -> None:
+    grade("""
+class TestA(CrossgradeTestCase):
+    @classmethod
+    def addClassCleanup(cls, path): raise AssertionError("Crossgrade called this")
+    def test_a(self): pass
+""").assert_graded(100)
+
+
+def test_a_student_program_run_during_import_is_not_listed_under_a_test(grade: Grade) -> None:
+    outcome = grade(
+        """
+CrossgradeTestCase.run_student_program("python3 student.py", stdin="21")
+class TestA(CrossgradeTestCase):
+    def test_a(self): self.fail("no")
+""",
+        student=DOUBLES,
+    )
+    outcome.assert_graded(0)
+    assert outcome.test("test_a")["output"] == "no"
+    assert "stdout:\n42" in outcome.stdout
+
+
+def test_a_test_the_student_interrupts_still_shows_what_it_ran(grade: Grade) -> None:
+    outcome = grade(
+        """
+class TestA(StudentTestCase):
+    def test_a(self):
+        self.run_student_program(["python3", "-c", "print(6 * 7)"], hide_details=True)
+        import student
+""",
+        student="raise KeyboardInterrupt\n",
+    )
+    outcome.assert_ungradable("stdout:\n42")
+    assert "42" not in outcome.results["output"]

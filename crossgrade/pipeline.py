@@ -50,6 +50,7 @@ def _run(
     try:
         with adapter.working_copy() as isolation:
             attributor = Attributor(isolation.student_dir)
+            programs = ProgramRunner(isolation, log)
             # Exceptions are described in here, while the student's files exist.
             try:
                 if not isolation.is_enforced:
@@ -57,17 +58,17 @@ def _run(
                         "Isolation is off, because this is a local run. Student programs "
                         "run as you and can read anything you can."
                     )
-                programs = ProgramRunner(isolation, log)
                 attach(programs)
                 phase = "import"
                 tests = course.load_tests()
                 phase = "weights"
                 collector = Collector(resolve_weights(tests), attributor, log, programs)
+                programs.start_run({type(test) for test in tests})
                 phase = "run"
                 unittest.TestSuite(tests).run(collector)
                 return collector.run_result(), attributor
             except BaseException as exc:
-                collector = collector or Collector({}, attributor, log)
+                collector = collector or Collector({}, attributor, log, programs)
                 collector.halt(exc, phase=phase)
                 return collector.run_result(), attributor
     except BaseException as exc:

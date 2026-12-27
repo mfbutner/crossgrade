@@ -14,6 +14,7 @@ from crossgrade.messages import describe_programs
 from crossgrade.programs import ProgramRunner
 from crossgrade.result import (
     Failure,
+    ProgramRun,
     RunResult,
     Status,
     TestCaseResult,
@@ -40,6 +41,7 @@ class Collector(unittest.TestResult):
         # The running test's outcome. `None` until unittest reports one.
         self._status: Status | None = None
         self._failure: Failure | None = None
+        self._interrupted: tuple[ProgramRun, ...] = ()
 
     def run_result(self) -> RunResult:
         return RunResult(tests=tuple(self._tests), ungradable_reason=self._reason)
@@ -47,8 +49,11 @@ class Collector(unittest.TestResult):
     def halt(self, exc: BaseException, *, phase: str, where: str | None = None) -> None:
         """Stop the run. Only the first problem is reported to the platform."""
         reason = self._attributor.reason(exc, phase=phase, where=where)
-        if self._programs is not None and where is not None:
-            reason = replace(reason, programs=self._programs.leading_to(where))
+        reason = replace(reason, earlier_failure=self._failure)
+        if self._programs is not None:
+            reason = replace(reason, programs_leading_to_it=(
+                self._interrupted or self._programs.leading_to_problem()
+            ))
         self._log.ungradable(reason)
         if self._reason is None:
             self._reason = reason
@@ -60,7 +65,7 @@ class Collector(unittest.TestResult):
         self._status = None
         self._failure = None
         if self._programs is not None:
-            self._programs.start_test(type(test))
+            self._programs.start_test()
         self._log.write(f"Running {test.id()}")
 
     @override
@@ -91,8 +96,11 @@ class Collector(unittest.TestResult):
     def stopTest(self, test: unittest.TestCase) -> None:
         super().stopTest(test)
         programs = self._programs.finish_test() if self._programs is not None else ()
+        if self._status is None:
+            # An exception such as KeyboardInterrupt reaches `halt` only after this.
+            self._interrupted = programs
         if self._status is not Status.PASSED or self._reason is not None:
-            own = [program for program in programs if not program.before_tests]
+            own = [program for program in programs if program.when is None]
             if own:  # The others were logged when they ran.
                 self._log.write(describe_programs(own, for_instructor=True))
         # A test that stopped the run didn't finish, so it has no result.
@@ -107,6 +115,7 @@ class Collector(unittest.TestResult):
             failure=self._failure,
             programs=programs,
         ))
+        self._failure = None
 
     def _raised(self, test: unittest.TestCase, err: ExcInfo) -> None:
         exc = err[1]

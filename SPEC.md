@@ -9,7 +9,7 @@ something from it.
 |---|---|---|
 | §3 The course's `platforms/` package | Declaring platforms, `common/tests`, `<platform>/tests`, `projections.py` | A course's own data schemas, sections and platforms |
 | §3 `adapters/`, `targets/` | Gradescope | PrairieLearn, generic |
-| §3 The output pipeline | `start`, `sum_weighted`, `denominate`, `gradescope_ungradable`, `add_hidden_details`, `ProjectionSet`, `Emitter`, the emergency writer | Every other transform, two-phase freezing, `PlatformInput`, reducing oversized output |
+| §3 The output pipeline | `start`, `sum_weighted`, `denominate`, `gradescope_ungradable`, `tell_withheld_total`, `add_hidden_details`, `ProjectionSet`, `Emitter`, the emergency writer | Every other transform, two-phase freezing, `PlatformInput`, reducing oversized output |
 | §3 Docker packaging, Local development workflow | The Gradescope image, local runs with `CROSSGRADE_GRADESCOPE_ROOT` | The PrairieLearn image, a CLI |
 | §4 State model | `@weight` on tests, `student_dir` | `self.cur_test`, `self.submission`, partial credit, `field()` and other decorators, sections, penalties, extra credit, display order, diffs, `Omit`, sealed models, `CrossgradePolicy`, `self.data` |
 | §5 Reliability requirements | Fault attribution, ungradable runs, what the student is told | `diagnostics.py`, `subTest`, skipped tests, expected failures |
@@ -819,8 +819,9 @@ def gradescope_standard(
 ```
 
 It is a thin wrapper. Every step shown in `normal` is generic, and the Gradescope-specific parts are
-the model, the ungradable chain and `add_hidden_details()` (§8 "What the student sees"), which ends
-both chains as built. The first slice (issue #6) has only the regular-credit pool, so its normal
+the model and the ungradable chain. As built, there are two more (§8 "What the student sees"):
+`add_hidden_details()` ends both chains, and `tell_withheld_total()` comes just before it in the
+normal one. The first slice (issue #6) has only the regular-credit pool, so its normal
 chain is `start(GradescopeModel) | sum_weighted() | denominate(max_points)`, with `sum_weighted()`
 writing `total_score` itself. `fold_total()` takes that over when there are other pools to combine.
 
@@ -5288,9 +5289,13 @@ own input. The test still gets the full result. The instructor's log has all the
 for failed tests, for student programs run in `setUpClass` and for one that stops the run. On
 Gradescope, `add_hidden_details()` also puts them, with the traceback, in a hidden entry worth 0
 points right after the failed test. If the run stops, the hidden entry that explains why has them.
-They are shortened in the same way, because Gradescope cuts the log at 100,000 characters by
-removing the middle. A test's own assertion messages aren't affected by `hide_details`. A compile
-failure always shows the compiler's output.
+The details are shortened in the same way everywhere, because Gradescope cuts the log at 100,000
+characters by removing the middle. A test's own assertion messages aren't affected by
+`hide_details`. A compile failure always shows the compiler's output.
+
+Gradescope withholds the student's score while any test is hidden, so `tell_withheld_total()` puts
+the total, in points, in the run's message. It doesn't if the course hid a test itself. Each test's
+whole text and the run's message are limited to 20,000 characters.
 
 A C++ segmentation fault usually prints nothing. Documentation should recommend compiling with
 `-g -fsanitize=address`, which names the line.
