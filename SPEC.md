@@ -1,5 +1,19 @@
 # Crossgrade Specification
 
+## What is built
+
+Everything else in this document is a design. Update this list in the same commit that builds something from it.
+
+| Section | Built | Not built |
+|---|---|---|
+| §3 The course's `platforms/` package | Declaring platforms, `common/tests`, `<platform>/tests`, `projections.py` | A course's own data schemas, sections and platforms |
+| §3 `adapters/`, `targets/` | Gradescope | PrairieLearn, generic |
+| §3 The output pipeline | `start`, `sum_weighted`, `denominate`, `gradescope_ungradable`, `add_hidden_details`, `ProjectionSet`, `Emitter`, the emergency writer | Every other transform, two-phase freezing, `PlatformInput`, reducing oversized output |
+| §3 Docker packaging, Local development workflow | The Gradescope image, local runs with `CROSSGRADE_GRADESCOPE_ROOT` | The PrairieLearn image, a CLI |
+| §4 State model | `@weight` on tests, `student_dir` | `self.cur_test`, `self.submission`, partial credit, `field()` and other decorators, sections, penalties, extra credit, display order, diffs, `Omit`, sealed models, `CrossgradePolicy`, `self.data` |
+| §5 Reliability requirements | Fault attribution, ungradable runs, what the student is told | `diagnostics.py`, `subTest`, skipped tests, expected failures |
+| §8 Security & isolation | `run_student_program`, `compile_student_program`, the `student` user, `hide_details` | Importing student code safely, limits on memory, processes, disk and network |
+
 ## 1. Purpose
 
 A Python `unittest`-based harness that runs a test suite and records its results to a structured JSON file: pass/fail status, scores, and arbitrary author-defined metadata. Test authors write tests once, using decorators, without branching on where the results end up.
@@ -331,7 +345,7 @@ def gradescope_standard(
     return ProjectionSet(normal=normal, ungradable=ungradable)
 ```
 
-It is a thin wrapper. Every step in `normal` is generic, and the Gradescope-specific parts are the model and the ungradable chain. The first slice (issue #6) has only the regular-credit pool, so its normal chain is `start(GradescopeModel) | sum_weighted() | denominate(max_points)`, with `sum_weighted()` writing `total_score` itself. `fold_total()` takes that over when there are other pools to combine.
+It is a thin wrapper. Every step shown in `normal` is generic, and the Gradescope-specific parts are the model, the ungradable chain and `add_hidden_details()` (§8 "What the student sees"), which ends both chains as built. The first slice (issue #6) has only the regular-credit pool, so its normal chain is `start(GradescopeModel) | sum_weighted() | denominate(max_points)`, with `sum_weighted()` writing `total_score` itself. `fold_total()` takes that over when there are other pools to combine.
 
 Four things this makes concrete:
 

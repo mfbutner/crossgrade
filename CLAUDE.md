@@ -12,6 +12,11 @@
     - Ex: Instead of  "§6 item 6" say "§6 item 6 (Should score_floor/score_ceiling exist at the TestCase or per-test level, in addition to run level?)
 - Always apply the unslop skill in conversation
 
+## Before pushing
+
+- Run `scripts/check`. It takes about two minutes and needs Docker.
+- If the change touches `crossgrade/isolation.py`, `crossgrade/adapters/`, or anything a student can see, run the `mattpocock-skills:code-review` skill on it too.
+
 ## Agent skills
 
 ### Issue tracker
@@ -24,4 +29,4 @@ The five canonical triage roles, used verbatim as label strings. See `docs/agent
 
 ### Domain docs
 
-Single-context: `GLOSSARY.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+`GLOSSARY.md` and `docs/adr/` take precedence over `SPEC.md`, most of which isn't built. See `docs/agents/domain.md`.
