@@ -1228,10 +1228,10 @@ what the ungradable chain wants and nothing else does.
   no way to represent a total above full marks, so extra credit on PL must be split into separate PL
   questions ([assessment docs](https://docs.prairielearn.com/assessment/overview/))
   rather than expressed inside one grading run. Accepting the decorator and silently discarding
-  the points would be the quietest possible wrong answer, so it is a startup error naming the test, the same treatment
-  `--submission` gets under `--platform prairielearn` (§6). `@penalty` is unaffected and works
-  normally on PL, since the default `total_floor` of `0.0` keeps the total in range. The module also
-  owns `PrairieLearnPlatformData`, the non-generic mixin carrying `data` and
+  the points would be the quietest possible wrong answer, so it is a startup error naming the test,
+  the same treatment `--submission` gets under `--platform prairielearn` (§6). `@penalty` is
+  unaffected and works normally on PL, since the default `total_floor` of `0.0` keeps the total in
+  range. The module also owns `PrairieLearnPlatformData`, the non-generic mixin carrying `data` and
   `server_files_course_dir` (§4 "Platform-provided input data", "Filesystem paths a test may use"),
   exported individually like Gradescope's, and `PrairieLearnTestCase`. It ships **nothing on the
   per-test vocabulary axis**, because PL has no bracket-side fields of its own yet (§4 "The four
@@ -4421,8 +4421,9 @@ crash is not.
       accepting values above the assignment's point total and below zero alike, so penalties and
       extra credit are equally expressible there. **PrairieLearn clamps `score` to the range 0.0 to
       1.0** (§2), with no way to represent a total above full marks. Extra credit on PL has to be
-      split into separate questions ([assessment docs](https://docs.prairielearn.com/assessment/overview/)),
-      which is why `@extra_credit` is a discovery-time error on that platform (§3
+      split into separate questions
+      ([assessment docs](https://docs.prairielearn.com/assessment/overview/)), which is why
+      `@extra_credit` is a discovery-time error on that platform (§3
       `targets/prairielearn.py`). Penalties are unaffected on both, since the default `score_floor`
       of `0.0` keeps the total in PL's range without the course doing anything. A course that lowers
       or disables `score_floor` to let penalties drive a submission negative is therefore doing
