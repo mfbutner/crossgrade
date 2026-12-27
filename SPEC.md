@@ -1226,9 +1226,9 @@ what the ungradable chain wants and nothing else does.
   produces PL's native unit directly (§4 "What a test is worth"). It also owns the discovery-time
   rejection of `@extra_credit` on this platform. PL clamps `score` to the range 0.0 to 1.0 and has
   no way to represent a total above full marks, so extra credit on PL must be split into separate PL
-  questions ([assessment docs](https://docs.prairielearn.com/assessment)) rather than expressed
-  inside one grading run. Accepting the decorator and silently discarding the points would be the
-  quietest possible wrong answer, so it is a startup error naming the test, the same treatment
+  questions ([assessment docs](https://docs.prairielearn.com/assessment/overview/))
+  rather than expressed inside one grading run. Accepting the decorator and silently discarding
+  the points would be the quietest possible wrong answer, so it is a startup error naming the test, the same treatment
   `--submission` gets under `--platform prairielearn` (§6). `@penalty` is unaffected and works
   normally on PL, since the default `total_floor` of `0.0` keeps the total in range. The module also
   owns `PrairieLearnPlatformData`, the non-generic mixin carrying `data` and
@@ -4421,7 +4421,7 @@ crash is not.
       accepting values above the assignment's point total and below zero alike, so penalties and
       extra credit are equally expressible there. **PrairieLearn clamps `score` to the range 0.0 to
       1.0** (§2), with no way to represent a total above full marks. Extra credit on PL has to be
-      split into separate questions ([assessment docs](https://docs.prairielearn.com/assessment)),
+      split into separate questions ([assessment docs](https://docs.prairielearn.com/assessment/overview/)),
       which is why `@extra_credit` is a discovery-time error on that platform (§3
       `targets/prairielearn.py`). Penalties are unaffected on both, since the default `score_floor`
       of `0.0` keeps the total in PL's range without the course doing anything. A course that lowers

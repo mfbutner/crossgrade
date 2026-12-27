@@ -12,6 +12,10 @@
     - Ex: Instead of  "§6 item 6" say "§6 item 6 (Should score_floor/score_ceiling exist at the TestCase or per-test level, in addition to run level?)
 - Always apply the unslop skill in conversation
 
+## Platform docs
+
+`docs/references.md` links the official PL and GS documentation. Read the relevant page before writing or changing anything that depends on how PL or GS behaves.
+
 ## Before pushing
 
 - Run `scripts/check`. It takes about two minutes and needs Docker.
