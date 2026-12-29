@@ -13,6 +13,7 @@ something from it.
 | §3 Docker packaging, Local development workflow | The Gradescope image, local runs with `CROSSGRADE_GRADESCOPE_ROOT` | The PrairieLearn image, a CLI |
 | §4 State model | `@weight` on tests, `student_dir` | `self.cur_test`, `self.submission`, partial credit, `field()` and other decorators, sections, penalties, extra credit, display order, diffs, `Omit`, sealed models, `CrossgradePolicy`, `self.data` |
 | §5 Reliability requirements | Fault attribution, ungradable runs, what the student is told | `diagnostics.py`, `subTest`, skipped tests, expected failures |
+| §6 item 1, the PrairieLearn results element | `flexible-autograder-results`, its examples and an example question | Crossgrade writing its format |
 | §8 Security & isolation | `run_student_program`, `compile_student_program`, the `student` user, `hide_details` | Importing student code safely, limits on memory, processes, disk and network |
 
 ## 1. Purpose
@@ -3726,9 +3727,9 @@ crash is not.
 
 ## 6. Open questions / future work
 
-1. **The PrairieLearn results element: designed, not built.** Called the "custom
-   `pl-question-element`" elsewhere in this spec. It is named `flexible-autograder-results` and will
-   live in `prairielearn/flexible-autograder-results/`. ADR 0019 (it has its own format) and ADR
+1. **The PrairieLearn results element: built.** Called the "custom `pl-question-element`"
+   elsewhere in this spec. It is `prairielearn/flexible-autograder-results/`, and the README there
+   documents its format. ADR 0019 (it has its own format) and ADR
    0020 (one main template with partials) have the main decisions and reasons. The rest of what was
    agreed in December 2026:
 

@@ -1,0 +1,15 @@
+{{! Shown when there are no results to show. An instructor can't replace this. }}
+<div class="flexible-autograder-results">
+  {{#job_failed}}
+  <h3>Grading failed</h3>
+  <p>The grading job didn't finish, so your submission has no grade.</p>
+  {{#job_message}}<pre tabindex="0"><code>{{job_message}}</code></pre>{{/job_message}}
+  {{/job_failed}}
+  {{#unreadable}}<p>Your results can't be displayed.</p>{{/unreadable}}
+  {{#missing_field}}
+  <h3>Score: {{score}}</h3>
+  <p>The details of your results can't be displayed.</p>
+  {{/missing_field}}
+  {{> contact}}
+  {{#detail}}<div class="alert alert-warning"><span class="badge text-bg-warning">Hidden from students</span> {{detail}}</div>{{/detail}}
+</div>

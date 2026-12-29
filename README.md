@@ -168,13 +168,17 @@ Install Python packages your tests need with `uv pip install --python /opt/cross
 
 To update an autograder, push the new image under the same tag. In our one check, in December 2026, the next submission used the new image without any change to the assignment's settings.
 
+## Show results in PrairieLearn
+
+[flexible-autograder-results](prairielearn/flexible-autograder-results) is a PrairieLearn element that displays results from any grader that writes its format. Crossgrade doesn't write it yet.
+
 ## Work on Crossgrade
 
 ```bash
 scripts/check                    # everything below, at the same time
 
 uv run pytest                    # local tests
-uv run pytest -m docker -n 6     # the same tests in the image
+uv run pytest -m docker -n 6     # the same tests in the image, and the results element's
 uv run pyright
 ```
 

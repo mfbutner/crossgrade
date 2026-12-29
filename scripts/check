@@ -1,5 +1,6 @@
 #!/bin/sh
-# Run every check: pyright, the local tests, and the same tests in the Gradescope image.
+# Run every check: pyright, the local tests, the same tests in the Gradescope image, and the
+# results element's tests in PrairieLearn's image.
 # They run at the same time. Each one's output is printed only if it fails.
 cd "$(dirname "$0")/.." || exit 1
 logs=$(mktemp -d) || exit 1
@@ -21,6 +22,14 @@ if ! docker build -t crossgrade-gradescope:test -f docker/gradescope/Dockerfile 
     >"$logs/build" 2>&1; then
     cat "$logs/build"
     echo "FAILED: the Gradescope image didn't build"
+    exit 1
+fi
+
+# Get this first too, so that test workers don't each pull it.
+if ! docker image inspect prairielearn/prairielearn:latest >/dev/null 2>&1 \
+    && ! docker pull prairielearn/prairielearn:latest >"$logs/pull" 2>&1; then
+    cat "$logs/pull"
+    echo "FAILED: couldn't get PrairieLearn's image"
     exit 1
 fi
 

@@ -1,0 +1,150 @@
+.flexible-autograder-results h3,
+.flexible-autograder-results h4 {
+  display: inline;
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.flexible-autograder-results h4 {
+  font-size: 1rem;
+}
+
+.flexible-autograder-results .far-region,
+.flexible-autograder-results .far-item,
+.flexible-autograder-results details.far-run {
+  margin-bottom: 0.5rem;
+  border: 1px solid #d7dbe0;
+  border-radius: 6px;
+}
+
+.flexible-autograder-results summary,
+.flexible-autograder-results .far-title {
+  padding: 0.5rem 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.flexible-autograder-results .far-region > summary,
+.flexible-autograder-results .far-region > .far-title {
+  background: #e4e7eb;
+}
+
+.flexible-autograder-results .far-item > summary,
+.flexible-autograder-results .far-item > .far-title {
+  background: #f6f7f8;
+}
+
+.flexible-autograder-results .far-content {
+  padding: 0.75rem;
+}
+
+.flexible-autograder-results .far-text,
+.flexible-autograder-results .far-output {
+  margin-bottom: 0.75rem;
+}
+
+.flexible-autograder-results .far-text {
+  overflow-wrap: anywhere;
+}
+
+.flexible-autograder-results .far-plain {
+  white-space: pre-wrap;
+}
+
+.flexible-autograder-results pre {
+  max-height: 40vh;
+  margin: 0.25rem 0 0;
+  padding: 0.5rem 0.75rem;
+  overflow: auto;
+  border: 1px solid #d7dbe0;
+  border-radius: 4px;
+  background: #f6f7f8;
+}
+
+.flexible-autograder-results .far-diff-toolbar {
+  margin: 0.25rem 0 0.5rem;
+}
+
+.flexible-autograder-results .far-diff-scroll {
+  max-height: 60vh;
+  overflow: auto;
+  border: 1px solid #d7dbe0;
+  border-radius: 6px;
+}
+
+.flexible-autograder-results .far-diff table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.83rem;
+}
+
+.flexible-autograder-results .far-diff th {
+  padding: 0.4rem 0.75rem;
+  background: #e4e7eb;
+}
+
+.flexible-autograder-results .far-line-number {
+  width: 3.2rem;
+  padding: 0.15rem 0.5rem;
+  background: #e4e7eb;
+  color: #5b6470;
+  text-align: right;
+  vertical-align: top;
+  user-select: none;
+}
+
+.flexible-autograder-results .far-code {
+  width: 50%;
+  padding: 0.15rem 0.75rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.flexible-autograder-results .far-blank {
+  background: repeating-linear-gradient(135deg, transparent 0 6px, #e4e7eb 6px 7px);
+}
+
+.flexible-autograder-results .far-diff del,
+.flexible-autograder-results .far-diff ins {
+  border-radius: 3px;
+  text-decoration: none;
+}
+
+.flexible-autograder-results .far-diff del {
+  background: #fbe1e1;
+  box-shadow: 0 0 0 1px #f6bcbc inset;
+  color: #b3261e;
+}
+
+.flexible-autograder-results .far-diff ins {
+  background: #d9f2df;
+  box-shadow: 0 0 0 1px #aee8bc inset;
+  color: #1a7f37;
+}
+
+.flexible-autograder-results .far-space {
+  opacity: 0.45;
+}
+
+.flexible-autograder-results .far-diff del .far-space,
+.flexible-autograder-results .far-diff ins .far-space {
+  opacity: 0.85;
+}
+
+.flexible-autograder-results .far-collapse td {
+  padding: 0;
+}
+
+.flexible-autograder-results .far-collapse button {
+  width: 100%;
+  padding: 0.35rem;
+  border: 0;
+  background: repeating-linear-gradient(135deg, #fff 0 7px, #e4e7eb 7px 8px);
+  color: #1b1f24;
+  font-size: 0.8rem;
+}
+
+.flexible-autograder-results .far-current td {
+  outline: 2px solid #2f6f6b;
+}

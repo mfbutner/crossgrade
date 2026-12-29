@@ -1,0 +1,12 @@
+{{! Shows the header. }}
+{{#view.has_content}}<details class="far-region far-header"{{#view.open}} open{{/view.open}}><summary>{{/view.has_content}}
+{{^view.has_content}}<div class="far-region far-header"><div class="far-title">{{/view.has_content}}
+  <h3>{{title}}:{{#title}}{{> hidden-badge}}{{/title}} <span class="far-score">{{results.view.score}}</span>{{#results.view.points_hidden}}{{#results.view.manual_grading}} <span class="badge text-bg-warning">Points hidden from students</span>{{/results.view.manual_grading}}{{^results.view.manual_grading}} (points hidden){{/results.view.manual_grading}}{{/results.view.points_hidden}}{{#view.removed}} (details hidden){{/view.removed}}</h3>
+  {{> hidden-badge}}
+{{#view.has_content}}</summary>
+<div class="far-content">
+  {{#body}}<div class="far-text{{#plain}} far-plain{{/plain}}">{{{.}}}</div>{{> hidden-badge}}{{/body}}
+  {{> images}}
+</div>
+</details>{{/view.has_content}}
+{{^view.has_content}}</div></div>{{/view.has_content}}

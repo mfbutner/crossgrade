@@ -1,0 +1,88 @@
+{
+  "score": 0,
+  "tests": [
+    {
+      "name": "Counts to three",
+      "status": "failed",
+      "program_runs": [
+        {
+          "command": "./count",
+          "stdout": "uno\ndos\ntres\n",
+          "diff": {
+            "lines": [
+              {
+                "expected": {
+                  "number": 1,
+                  "pieces": [
+                    "o",
+                    {
+                      "removed": "ne"
+                    }
+                  ]
+                },
+                "actual": {
+                  "number": 1,
+                  "pieces": [
+                    {
+                      "added": "un"
+                    },
+                    "o"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 2,
+                  "pieces": [
+                    {
+                      "removed": "tw"
+                    },
+                    "o"
+                  ]
+                },
+                "actual": {
+                  "number": 2,
+                  "pieces": [
+                    {
+                      "added": "d"
+                    },
+                    "o",
+                    {
+                      "added": "s"
+                    }
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 3,
+                  "pieces": [
+                    "t",
+                    {
+                      "removed": "h"
+                    },
+                    "re",
+                    {
+                      "removed": "e"
+                    }
+                  ]
+                },
+                "actual": {
+                  "number": 3,
+                  "pieces": [
+                    "t",
+                    "re",
+                    {
+                      "added": "s"
+                    }
+                  ]
+                }
+              }
+            ],
+            "approximate": true
+          }
+        }
+      ]
+    }
+  ]
+}

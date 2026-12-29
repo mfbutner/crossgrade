@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import sys
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -236,3 +236,68 @@ def grade(request: pytest.FixtureRequest, tmp_path: Path) -> Grade:
 def grade_in_docker(image: str, tmp_path: Path) -> Grade:
     """For what only the container can show. Mark the test with `docker`."""
     return make_grade("docker", tmp_path)
+
+
+PRAIRIELEARN_IMAGE = "prairielearn/prairielearn:latest"
+ELEMENT = REPO / "prairielearn" / "flexible-autograder-results"
+
+
+class ElementError(Exception):
+    """The element's `render()` raised, which PrairieLearn shows as its own error."""
+
+
+@dataclass
+class ResultsElement:
+    """The PrairieLearn results element, running in PrairieLearn's own image."""
+
+    process: subprocess.Popen[str]
+
+    def render_feedback(
+        self, feedback: Mapping[str, Any], *, element: str = "", manual_grading: bool = False,
+        panel: str = "submission", files: Mapping[str, str] = {},
+    ) -> str:
+        """`feedback` is what PrairieLearn stores for a grading job, not just its results file."""
+        assert self.process.stdin is not None and self.process.stdout is not None
+        request = {
+            "element": element or "<flexible-autograder-results></flexible-autograder-results>",
+            "files": files,
+            "data": {"panel": panel, "feedback": feedback, "manual_grading": manual_grading},
+        }
+        self.process.stdin.write(json.dumps(request) + "\n")
+        self.process.stdin.flush()
+        response = json.loads(self.process.stdout.readline())
+        if "error" in response:
+            raise ElementError(response["error"])
+        return response["html"]
+
+    def render(
+        self, results: Mapping[str, Any], *, element: str = "", manual_grading: bool = False,
+        files: Mapping[str, str] = {},
+    ) -> str:
+        return self.render_feedback(
+            {"succeeded": True, "results": results},
+            element=element, manual_grading=manual_grading, files=files,
+        )
+
+
+@pytest.fixture(scope="session")
+def results_element() -> Iterator[ResultsElement]:
+    """One container for each test worker, because PrairieLearn's libraries take seconds to load."""
+    name = f"crossgrade-test-{uuid.uuid4().hex}"
+    command = [
+        "docker", "run", "--rm", "--interactive", "--name", name, "--network", "none",
+        "-v", f"{ELEMENT}:/element:ro",
+        "-v", f"{REPO / 'tests' / 'render_in_prairielearn.py'}:/render_in_prairielearn.py:ro",
+        "--entrypoint", "python3", PRAIRIELEARN_IMAGE, "/render_in_prairielearn.py",
+    ]
+    try:
+        with subprocess.Popen(
+            command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+        ) as process:
+            yield ResultsElement(process)
+            assert process.stdin is not None
+            process.stdin.close()
+            process.wait(timeout=60)
+    finally:
+        # Fails harmlessly if the container has already removed itself.
+        subprocess.run(["docker", "rm", "--force", name], capture_output=True)

@@ -1,0 +1,34 @@
+{
+  "score": 0.5,
+  "tests": [
+    {
+      "name": "Edge cases",
+      "hidden": true,
+      "tests": [
+        {
+          "name": "Empty file",
+          "status": "failed"
+        }
+      ]
+    },
+    {
+      "name": "Two runs",
+      "status": "failed",
+      "message": {
+        "value": "The seed was 42.",
+        "hidden": true
+      },
+      "program_runs": [
+        {
+          "command": "./game --seed 42",
+          "stdout": "You win\n",
+          "hidden": true
+        },
+        {
+          "command": "./game",
+          "stdout": "You lose\n"
+        }
+      ]
+    }
+  ]
+}

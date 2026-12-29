@@ -1,0 +1,31 @@
+{{! Shows a gradable run. README.md explains how to replace this template or any partial. }}
+<div class="flexible-autograder-results">
+  {{#format_errors}}
+  <div class="alert alert-danger">{{.}}</div>
+  {{/format_errors}}
+  {{#header}}{{> header}}{{/header}}
+  {{#view.show_tests}}
+  {{#view.tests_have_content}}<details class="far-region"{{#view.tests_open}} open{{/view.tests_open}}><summary>{{/view.tests_have_content}}
+  {{^view.tests_have_content}}<div class="far-region"><div class="far-title">{{/view.tests_have_content}}
+    <h3>{{tests_title}}{{#tests_title}}{{> hidden-badge}}{{/tests_title}}{{#view.tests_removed}} (hidden){{/view.tests_removed}}</h3>
+    {{#tests_hidden}}{{#view.manual_grading}}<span class="badge text-bg-warning">Hidden from students</span>{{/view.manual_grading}}{{/tests_hidden}}
+  {{#view.tests_have_content}}</summary>
+  <div class="far-content">
+    {{^view.manual_grading}}
+    {{#view.has_hidden_tests}}
+    <p class="alert alert-info">This question has hidden tests. If you pass every test shown here but don't have 100%, you are failing one or more hidden tests.</p>
+    {{/view.has_hidden_tests}}
+    {{/view.manual_grading}}
+    {{! To show some tests differently, have the grader send a yes/no field with them, such as
+        "is_memory_test": true. Then start a section with that name here, and use another
+        partial inside it. README.md has the whole pattern. }}
+    {{#tests}}
+    {{#view.is_group}}{{> test-group}}{{/view.is_group}}
+    {{^view.is_group}}{{> test}}{{/view.is_group}}
+    {{/tests}}
+  </div>
+  </details>{{/view.tests_have_content}}
+  {{^view.tests_have_content}}</div></div>{{/view.tests_have_content}}
+  {{/view.show_tests}}
+  {{#footer}}{{> footer}}{{/footer}}
+</div>

@@ -1,0 +1,22 @@
+<div class="far-output far-diff">
+  <strong>Differences:</strong>{{> hidden-badge}}
+  {{#view.removed}}(hidden){{/view.removed}}
+  {{^view.removed}}
+  {{#approximate}}<p class="alert alert-warning">This comparison is approximate. It may mark text as different that isn't.</p>{{/approximate}}
+  {{#view.cut_short}}<p class="alert alert-warning">This comparison is too long to show all of it.</p>{{/view.cut_short}}
+  {{^view.changes}}{{^view.cut_short}}No differences{{/view.cut_short}}{{/view.changes}}
+  {{#view.changes}}
+  <div class="far-diff-toolbar">
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-far-jump="-1">&larr; Prev</button>
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-far-jump="1">Next &rarr;</button>
+    <span data-far-position aria-live="polite">Changes: {{view.changes}}</span>
+  </div>
+  {{/view.changes}}
+  <div class="far-diff-scroll" tabindex="0">
+    <table>
+      <thead><tr><th scope="col">#</th><th scope="col">Expected output</th><th scope="col">#</th><th scope="col">Your output</th></tr></thead>
+      <tbody>{{{view.rows}}}</tbody>
+    </table>
+  </div>
+  {{/view.removed}}
+</div>

@@ -1,0 +1,11 @@
+{
+  "gradable": false,
+  "at_fault": "submission",
+  "message": "main.c is missing. Add it and submit again.",
+  "tests": [
+    {
+      "name": "Reads the file",
+      "status": "passed"
+    }
+  ]
+}

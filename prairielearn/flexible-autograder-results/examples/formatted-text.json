@@ -1,0 +1,23 @@
+{
+  "score": 1,
+  "format_errors": [
+    "notes.txt was ignored."
+  ],
+  "header": {
+    "title": "Lab 3",
+    "body": {
+      "value": "<p>See the <em>style guide</em> before lab 4.</p>",
+      "format": "html"
+    }
+  },
+  "tests": [
+    {
+      "name": "Compiles",
+      "status": "passed",
+      "message": {
+        "value": "**Well done.** You included `<stdio.h>`.",
+        "format": "markdown"
+      }
+    }
+  ]
+}

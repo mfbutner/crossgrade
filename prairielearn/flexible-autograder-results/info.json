@@ -1,0 +1,7 @@
+{
+  "controller": "flexible-autograder-results.py",
+  "dependencies": {
+    "elementScripts": ["flexible-autograder-results.js"],
+    "elementStyles": ["flexible-autograder-results.css"]
+  }
+}

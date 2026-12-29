@@ -1,0 +1,20 @@
+{{! Shows one test group. }}
+{{#view.has_content}}<details class="far-item far-test-group"{{#view.open}} open{{/view.open}}><summary>{{/view.has_content}}
+{{^view.has_content}}<div class="far-item far-test-group"><div class="far-title">{{/view.has_content}}
+  {{#view.passed}}<i class="fas fa-check text-success" aria-hidden="true"></i><span class="visually-hidden">Passed</span>{{/view.passed}}
+  {{#view.failed}}<i class="fas fa-times text-danger" aria-hidden="true"></i><span class="visually-hidden">Failed</span>{{/view.failed}}
+  {{#status.hidden}}{{#results.view.manual_grading}}<span class="badge text-bg-warning">Result hidden from students</span>{{/results.view.manual_grading}}{{^results.view.manual_grading}}<span class="far-hidden">(result hidden)</span>{{/results.view.manual_grading}}{{/status.hidden}}
+  {{#view.points}}<strong>[{{view.points}}]</strong>{{/view.points}}
+  {{#view.points_hidden}}{{#results.view.manual_grading}}<span class="badge text-bg-warning">Points hidden from students</span>{{/results.view.manual_grading}}{{^results.view.manual_grading}}<span class="far-hidden">[points hidden]</span>{{/results.view.manual_grading}}{{/view.points_hidden}}
+  <h4>{{name}}</h4>{{#name}}{{> hidden-badge}}{{/name}}
+  {{> hidden-badge}}
+{{#view.has_content}}</summary>
+<div class="far-content">
+  {{#description}}<div class="far-text"><strong>Description:</strong>{{> hidden-badge}} <div{{#plain}} class="far-plain"{{/plain}}>{{{.}}}</div></div>{{/description}}
+  {{#message}}<div class="far-text"><strong>Message:</strong>{{> hidden-badge}} <div{{#plain}} class="far-plain"{{/plain}}>{{{.}}}</div></div>{{/message}}
+  {{> images}}
+  {{#program_runs}}{{> program-run}}{{/program_runs}}
+  {{#tests}}{{> test}}{{/tests}}
+</div>
+</details>{{/view.has_content}}
+{{^view.has_content}}</div></div>{{/view.has_content}}

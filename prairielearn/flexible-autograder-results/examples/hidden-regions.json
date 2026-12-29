@@ -1,0 +1,15 @@
+{
+  "score": 0.5,
+  "tests_hidden": true,
+  "tests": [
+    {
+      "name": "Secret test",
+      "status": "failed"
+    }
+  ],
+  "footer": {
+    "title": "Staff notes",
+    "body": "Regrade by hand if the timeout was close.",
+    "hidden": true
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "score": 0,
+  "tests": [
+    {
+      "name": "Draws a blue circle",
+      "status": "failed",
+      "images": [
+        {
+          "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABkCAIAAACO1KzYAAABsUlEQVR42u3d0VECYQxFYclYh8VYjgVZjsXYCLbAKO7m3v3OMzMkOdz8sMvA7X6/v6CXMQKCQTAIBsEgGASDYILRwmt3e+8f34887OvzrXUCt75LlQ9KvYjsHsF/9NpqOl7w072WmQ4WfIDaAs2Rgg9WG6152A169vIErxpuSpSH3e4oD7vdjrev6Ighbl7Xw253nWNq3dWOeXXX7HZhOSMK3ZWPGXXXP6bT3YUz2Bksvsm9jIl0d2RFW9Him9yXBEuw+CZ3J8ESDILt57U9SrAEg2D7eW2nEizBIBgEX/cAPrdfCZZgEAyCQTAIBsEgmGAQDIJBMGoFF/+C76p+JViCQTAIvvQxfGKnEizBINiWXtujBEswCLal13YnwRIsxMl9SbAEC3FyR2Mi3b1Y0Va0ECd3MabTXf+YUXflzmBnsCgk1zzm1V3tmFp3nRn/H7z2F1v2vwRHRLoXTMy76G3TTDk+kv7ifcm6znr3l/c5+Nz5xn1+y0vwWVEOvb4WLPgwzdGXx+MF/5/pjltbPYKfZbrsuyWFgn8hu/iru+WC4XYhwSAYBINgEAyCQfCV+AHq+72LUqkeOQAAAABJRU5ErkJggg==",
+          "caption": "Expected"
+        },
+        {
+          "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABkCAIAAACO1KzYAAABrUlEQVR42u3d0XHCUAxE0aBJcSkkZaWQdOe0wCTE1q7P/WYGSZfVA5uBx3Ecb+hljIBgEAyCQTAIBsEgmGC08F7e3+fHUw/7+m4dwKPwUuWTUu8hu0jwH72Wms4X/HKvXaaTBZ+gNl9zpuCT1SZrHnaTnr08wauGGxLlYbc7ysNut+P1KzoiKIvX9bDbXeeYWne1Y17dNbtdWM6IQnflY0bd9Y/pdHfhDHYGi29yL2Mi3R1Z0Va0+Cb3JcESLL7J3UmwBINg+3ltjxIswSDYfl7bqQRLMAgGwTc+gC/tV4IlGASDYBAMgkEwCCYYBINgEIxewb2/4LuqXwmWYBAMgu99DF/XqQRLMAi2pdf2KMESDIJt6bXdSbAEC3FyXxIswUKc3NGYSHcvVrQVLcTJXYzpdNc/ZtRduTPYGSwKyTWPeXVXO6bWXWfI/wev/cWW9S/BEZHuBZPzLnrbNEOOj6i/eF+yrqPe/QV+Dr52vmmf3wITfFWUM6+vJQs+TXPy5fF8wf9nuuLWVpHgV5nu+m5Jo+BfyO796m674NvjdiHBIBgEg2AQDIJB8J34AULRjovOrDzNAAAAAElFTkSuQmCC",
+          "caption": "Your drawing"
+        }
+      ]
+    }
+  ]
+}

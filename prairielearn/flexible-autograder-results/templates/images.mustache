@@ -1,0 +1,9 @@
+{{#images}}
+<figure class="figure far-image">
+  {{#view.removed}}<figcaption>Image {{view.number}} (hidden)</figcaption>{{/view.removed}}
+  {{^view.removed}}
+  <figcaption>{{caption}}{{#caption}}{{> hidden-badge}}{{/caption}}{{#url}}{{> hidden-badge}}{{/url}}{{> hidden-badge}}</figcaption>
+  <img class="figure-img img-fluid" src="{{url}}" alt="{{caption}}{{^caption}}Image {{view.number}}{{/caption}}">
+  {{/view.removed}}
+</figure>
+{{/images}}

@@ -1,0 +1,51 @@
+{
+  "score": 0.6,
+  "points": 6,
+  "max_points": 10,
+  "tests": [
+    {
+      "name": "Compiling",
+      "points": 0,
+      "max_points": 4,
+      "description": "These tests share one compiler run.",
+      "program_runs": [
+        {
+          "command": "gcc -Wall -o main main.c",
+          "stderr": "main.c:1:10: fatal error: iostream: No such file or directory\n    1 | #include <iostream>\n      |          ^~~~~~~~~~\ncompilation terminated.\n",
+          "return_code": 1
+        }
+      ],
+      "tests": [
+        {
+          "name": "main.c compiles",
+          "points": 0,
+          "max_points": 2,
+          "status": "failed"
+        },
+        {
+          "name": "There are no warnings",
+          "points": 0,
+          "max_points": 2,
+          "status": "failed"
+        }
+      ]
+    },
+    {
+      "name": "Style",
+      "points": 6,
+      "max_points": 6,
+      "tests": [
+        {
+          "name": "Uses functions",
+          "points": 3,
+          "max_points": 3
+        },
+        {
+          "name": "Has comments",
+          "points": 3,
+          "max_points": 3
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,649 @@
+{
+  "score": 0.5,
+  "points": 10,
+  "max_points": 20,
+  "header": {
+    "body": {
+      "value": "Your program was compiled with `gcc -Wall`.",
+      "format": "markdown"
+    }
+  },
+  "tests": [
+    {
+      "name": "Adds two numbers",
+      "points": 5,
+      "max_points": 5,
+      "status": "passed",
+      "description": "Reads two integers and prints their sum."
+    },
+    {
+      "name": "Prints a table of squares",
+      "points": 0,
+      "max_points": 5,
+      "status": "failed",
+      "message": "Your output doesn't match.",
+      "program_runs": [
+        {
+          "command": "./squares",
+          "stdin": "40\n",
+          "stdout": "1 squared is 1\n2 squared is 4\n3 squared is 9\n4 squared is 16\n5 squared is 25\n6 squared is 36\n7 squared is 49\n8 squared is 64\n9 squared is 81\n10 squared is 100\n11 squared is 121\n12 squared is 145\n13 squared is 169\n14 squared is 196\n15 squared is 225\n16 squared is 256\n17 squared is 289\n18 squared is 324\n19 squared is 361\n20 squared is 400\n21 squared is 441\n22 squared is 484\n23 squared is 529\n24 squared is 576\n25 squared is 625\n26 squared is 676\n27 squared is 729\n28 squared is 784\n29 squared is 841\n30 squared is 900 \n31 squared is 961\n32 squared is 1024\n33 squared is 1089\n34 squared is 1156\n35 squared is 1225\n36 squared is 1296\n37 squared is 1369\n38 squared is 1444\n39 squared is 1521\n40 squared is 1600\n",
+          "return_code": 0,
+          "explanation": "Your program ended normally.",
+          "expected_output": "1 squared is 1\n2 squared is 4\n3 squared is 9\n4 squared is 16\n5 squared is 25\n6 squared is 36\n7 squared is 49\n8 squared is 64\n9 squared is 81\n10 squared is 100\n11 squared is 121\n12 squared is 144\n13 squared is 169\n14 squared is 196\n15 squared is 225\n16 squared is 256\n17 squared is 289\n18 squared is 324\n19 squared is 361\n20 squared is 400\n21 squared is 441\n22 squared is 484\n23 squared is 529\n24 squared is 576\n25 squared is 625\n26 squared is 676\n27 squared is 729\n28 squared is 784\n29 squared is 841\n30 squared is 900\n31 squared is 961\n32 squared is 1024\n33 squared is 1089\n34 squared is 1156\n35 squared is 1225\n36 squared is 1296\n37 squared is 1369\n38 squared is 1444\n39 squared is 1521\n40 squared is 1600\n",
+          "diff": {
+            "lines": [
+              {
+                "expected": {
+                  "number": 1,
+                  "pieces": [
+                    "1 squared is 1"
+                  ]
+                },
+                "actual": {
+                  "number": 1,
+                  "pieces": [
+                    "1 squared is 1"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 2,
+                  "pieces": [
+                    "2 squared is 4"
+                  ]
+                },
+                "actual": {
+                  "number": 2,
+                  "pieces": [
+                    "2 squared is 4"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 3,
+                  "pieces": [
+                    "3 squared is 9"
+                  ]
+                },
+                "actual": {
+                  "number": 3,
+                  "pieces": [
+                    "3 squared is 9"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 4,
+                  "pieces": [
+                    "4 squared is 16"
+                  ]
+                },
+                "actual": {
+                  "number": 4,
+                  "pieces": [
+                    "4 squared is 16"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 5,
+                  "pieces": [
+                    "5 squared is 25"
+                  ]
+                },
+                "actual": {
+                  "number": 5,
+                  "pieces": [
+                    "5 squared is 25"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 6,
+                  "pieces": [
+                    "6 squared is 36"
+                  ]
+                },
+                "actual": {
+                  "number": 6,
+                  "pieces": [
+                    "6 squared is 36"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 7,
+                  "pieces": [
+                    "7 squared is 49"
+                  ]
+                },
+                "actual": {
+                  "number": 7,
+                  "pieces": [
+                    "7 squared is 49"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 8,
+                  "pieces": [
+                    "8 squared is 64"
+                  ]
+                },
+                "actual": {
+                  "number": 8,
+                  "pieces": [
+                    "8 squared is 64"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 9,
+                  "pieces": [
+                    "9 squared is 81"
+                  ]
+                },
+                "actual": {
+                  "number": 9,
+                  "pieces": [
+                    "9 squared is 81"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 10,
+                  "pieces": [
+                    "10 squared is 100"
+                  ]
+                },
+                "actual": {
+                  "number": 10,
+                  "pieces": [
+                    "10 squared is 100"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 11,
+                  "pieces": [
+                    "11 squared is 121"
+                  ]
+                },
+                "actual": {
+                  "number": 11,
+                  "pieces": [
+                    "11 squared is 121"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 12,
+                  "pieces": [
+                    "12 squared is 14",
+                    {
+                      "removed": "4"
+                    }
+                  ]
+                },
+                "actual": {
+                  "number": 12,
+                  "pieces": [
+                    "12 squared is 14",
+                    {
+                      "added": "5"
+                    }
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 13,
+                  "pieces": [
+                    "13 squared is 169"
+                  ]
+                },
+                "actual": {
+                  "number": 13,
+                  "pieces": [
+                    "13 squared is 169"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 14,
+                  "pieces": [
+                    "14 squared is 196"
+                  ]
+                },
+                "actual": {
+                  "number": 14,
+                  "pieces": [
+                    "14 squared is 196"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 15,
+                  "pieces": [
+                    "15 squared is 225"
+                  ]
+                },
+                "actual": {
+                  "number": 15,
+                  "pieces": [
+                    "15 squared is 225"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 16,
+                  "pieces": [
+                    "16 squared is 256"
+                  ]
+                },
+                "actual": {
+                  "number": 16,
+                  "pieces": [
+                    "16 squared is 256"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 17,
+                  "pieces": [
+                    "17 squared is 289"
+                  ]
+                },
+                "actual": {
+                  "number": 17,
+                  "pieces": [
+                    "17 squared is 289"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 18,
+                  "pieces": [
+                    "18 squared is 324"
+                  ]
+                },
+                "actual": {
+                  "number": 18,
+                  "pieces": [
+                    "18 squared is 324"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 19,
+                  "pieces": [
+                    "19 squared is 361"
+                  ]
+                },
+                "actual": {
+                  "number": 19,
+                  "pieces": [
+                    "19 squared is 361"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 20,
+                  "pieces": [
+                    "20 squared is 400"
+                  ]
+                },
+                "actual": {
+                  "number": 20,
+                  "pieces": [
+                    "20 squared is 400"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 21,
+                  "pieces": [
+                    "21 squared is 441"
+                  ]
+                },
+                "actual": {
+                  "number": 21,
+                  "pieces": [
+                    "21 squared is 441"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 22,
+                  "pieces": [
+                    "22 squared is 484"
+                  ]
+                },
+                "actual": {
+                  "number": 22,
+                  "pieces": [
+                    "22 squared is 484"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 23,
+                  "pieces": [
+                    "23 squared is 529"
+                  ]
+                },
+                "actual": {
+                  "number": 23,
+                  "pieces": [
+                    "23 squared is 529"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 24,
+                  "pieces": [
+                    "24 squared is 576"
+                  ]
+                },
+                "actual": {
+                  "number": 24,
+                  "pieces": [
+                    "24 squared is 576"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 25,
+                  "pieces": [
+                    "25 squared is 625"
+                  ]
+                },
+                "actual": {
+                  "number": 25,
+                  "pieces": [
+                    "25 squared is 625"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 26,
+                  "pieces": [
+                    "26 squared is 676"
+                  ]
+                },
+                "actual": {
+                  "number": 26,
+                  "pieces": [
+                    "26 squared is 676"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 27,
+                  "pieces": [
+                    "27 squared is 729"
+                  ]
+                },
+                "actual": {
+                  "number": 27,
+                  "pieces": [
+                    "27 squared is 729"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 28,
+                  "pieces": [
+                    "28 squared is 784"
+                  ]
+                },
+                "actual": {
+                  "number": 28,
+                  "pieces": [
+                    "28 squared is 784"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 29,
+                  "pieces": [
+                    "29 squared is 841"
+                  ]
+                },
+                "actual": {
+                  "number": 29,
+                  "pieces": [
+                    "29 squared is 841"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 30,
+                  "pieces": [
+                    "30 squared is 900"
+                  ]
+                },
+                "actual": {
+                  "number": 30,
+                  "pieces": [
+                    "30 squared is 900",
+                    {
+                      "added": " "
+                    }
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 31,
+                  "pieces": [
+                    "31 squared is 961"
+                  ]
+                },
+                "actual": {
+                  "number": 31,
+                  "pieces": [
+                    "31 squared is 961"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 32,
+                  "pieces": [
+                    "32 squared is 1024"
+                  ]
+                },
+                "actual": {
+                  "number": 32,
+                  "pieces": [
+                    "32 squared is 1024"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 33,
+                  "pieces": [
+                    "33 squared is 1089"
+                  ]
+                },
+                "actual": {
+                  "number": 33,
+                  "pieces": [
+                    "33 squared is 1089"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 34,
+                  "pieces": [
+                    "34 squared is 1156"
+                  ]
+                },
+                "actual": {
+                  "number": 34,
+                  "pieces": [
+                    "34 squared is 1156"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 35,
+                  "pieces": [
+                    "35 squared is 1225"
+                  ]
+                },
+                "actual": {
+                  "number": 35,
+                  "pieces": [
+                    "35 squared is 1225"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 36,
+                  "pieces": [
+                    "36 squared is 1296"
+                  ]
+                },
+                "actual": {
+                  "number": 36,
+                  "pieces": [
+                    "36 squared is 1296"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 37,
+                  "pieces": [
+                    "37 squared is 1369"
+                  ]
+                },
+                "actual": {
+                  "number": 37,
+                  "pieces": [
+                    "37 squared is 1369"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 38,
+                  "pieces": [
+                    "38 squared is 1444"
+                  ]
+                },
+                "actual": {
+                  "number": 38,
+                  "pieces": [
+                    "38 squared is 1444"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 39,
+                  "pieces": [
+                    "39 squared is 1521"
+                  ]
+                },
+                "actual": {
+                  "number": 39,
+                  "pieces": [
+                    "39 squared is 1521"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 40,
+                  "pieces": [
+                    "40 squared is 1600"
+                  ]
+                },
+                "actual": {
+                  "number": 40,
+                  "pieces": [
+                    "40 squared is 1600"
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Saves and loads",
+      "points": 5,
+      "max_points": 5,
+      "status": "passed",
+      "program_runs": [
+        {
+          "command": "./notes save",
+          "stdin": "milk\n",
+          "stdout": "",
+          "return_code": 0
+        },
+        {
+          "command": "./notes load",
+          "stdout": "milk\n",
+          "return_code": 0
+        }
+      ]
+    },
+    {
+      "name": "Handles an empty list",
+      "points": 0,
+      "max_points": 5,
+      "status": "failed",
+      "program_runs": [
+        {
+          "command": "./average",
+          "stdin": "",
+          "stdout": "",
+          "stderr": "Segmentation fault (core dumped)\n",
+          "return_code": -11,
+          "explanation": "Your program used memory it doesn't own (a segmentation fault)."
+        }
+      ]
+    }
+  ],
+  "footer": {
+    "title": "Late submissions",
+    "body": "You can resubmit until Friday."
+  }
+}

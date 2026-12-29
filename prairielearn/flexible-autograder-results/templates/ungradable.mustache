@@ -1,0 +1,27 @@
+{{! Shows a run that stopped without a grade. It is used instead of the main template. }}
+<div class="flexible-autograder-results">
+  {{#format_errors}}
+  <div class="alert alert-danger">{{.}}</div>
+  {{/format_errors}}
+  <h3>Not graded</h3>
+  {{#message}}<div class="far-text{{#plain}} far-plain{{/plain}}">{{{.}}}{{> hidden-badge}}</div>{{/message}}
+  {{#view.fault.instructor}}<p>Your submission did not cause this problem.</p>{{/view.fault.instructor}}
+  {{#view.fault.grader}}<p>Your submission did not cause this problem.</p>{{/view.fault.grader}}
+  {{> contact}}
+  {{#view.manual_grading}}
+  <div class="far-region">
+    <div class="far-title"><h3>For instructors</h3> <span class="badge text-bg-warning">Hidden from students</span></div>
+    <div class="far-content">
+      {{#view.fault.submission}}<p>At fault: the student's submission.</p>{{/view.fault.submission}}
+      {{#view.fault.instructor}}<p>At fault: the course's grading code or configuration.</p>{{/view.fault.instructor}}
+      {{#view.fault.grader}}<p>At fault: the grader itself.</p>{{/view.fault.grader}}
+      {{#traceback}}<div class="far-output"><strong>Traceback:</strong><pre tabindex="0"><code>{{.}}</code></pre></div>{{/traceback}}
+      {{#view.tests_have_content}}<p><strong>Tests that finished:</strong></p>{{/view.tests_have_content}}
+      {{#tests}}
+      {{#view.is_group}}{{> test-group}}{{/view.is_group}}
+      {{^view.is_group}}{{> test}}{{/view.is_group}}
+      {{/tests}}
+    </div>
+  </div>
+  {{/view.manual_grading}}
+</div>

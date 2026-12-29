@@ -1,0 +1,13 @@
+<pl-question-panel>
+  <p>Choose an example, then select <strong>Save &amp; Grade</strong> to see how it looks.</p>
+</pl-question-panel>
+
+<pl-multiple-choice answers-name="example" display="dropdown" order="fixed" hide-letter-keys="true">
+  {{#params.examples}}
+  <pl-answer correct="{{first}}">{{name}}</pl-answer>
+  {{/params.examples}}
+</pl-multiple-choice>
+
+<pl-submission-panel>
+  <flexible-autograder-results></flexible-autograder-results>
+</pl-submission-panel>

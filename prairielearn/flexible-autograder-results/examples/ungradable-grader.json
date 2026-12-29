@@ -1,0 +1,6 @@
+{
+  "gradable": false,
+  "at_fault": "grader",
+  "message": "The autograder stopped unexpectedly.",
+  "traceback": "RuntimeError: the results could not be written\n"
+}

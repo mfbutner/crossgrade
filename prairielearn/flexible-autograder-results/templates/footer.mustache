@@ -1,0 +1,12 @@
+{{! Shows the footer. }}
+{{#view.has_content}}<details class="far-region far-footer"{{#view.open}} open{{/view.open}}><summary>{{/view.has_content}}
+{{^view.has_content}}<div class="far-region far-footer"><div class="far-title">{{/view.has_content}}
+  <h3>{{title}}{{#title}}{{> hidden-badge}}{{/title}}{{#view.removed}} (hidden){{/view.removed}}</h3>
+  {{> hidden-badge}}
+{{#view.has_content}}</summary>
+<div class="far-content">
+  {{#body}}<div class="far-text{{#plain}} far-plain{{/plain}}">{{{.}}}</div>{{> hidden-badge}}{{/body}}
+  {{> images}}
+</div>
+</details>{{/view.has_content}}
+{{^view.has_content}}</div></div>{{/view.has_content}}

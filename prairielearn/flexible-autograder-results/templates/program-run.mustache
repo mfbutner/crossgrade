@@ -1,0 +1,19 @@
+{{! Shows one program run. Everything in it is escaped, because it may have come from a student. }}
+{{#view.collapsible}}<details class="far-run"{{#view.open}} open{{/view.open}}><summary>{{/view.collapsible}}
+{{^view.collapsible}}<div class="far-run">{{/view.collapsible}}
+  {{^view.single}}<strong>Program run {{view.number}}</strong>{{#view.removed}} (hidden){{/view.removed}}{{/view.single}}
+  {{#view.single}}{{#view.removed}}<strong>Program run</strong> (hidden){{/view.removed}}{{/view.single}}
+  {{> hidden-badge}}
+{{#view.collapsible}}</summary>
+<div class="far-content">{{/view.collapsible}}
+  {{#command}}<div class="far-output"><strong>Command:</strong>{{> hidden-badge}}{{#empty}} (empty){{/empty}}{{#removed}} (hidden){{/removed}}{{^removed}}{{^empty}}<pre tabindex="0"><code>{{value}}</code></pre>{{/empty}}{{/removed}}</div>{{/command}}
+  {{#stdin}}<div class="far-output"><strong>Input (stdin):</strong>{{> hidden-badge}}{{#empty}} (empty){{/empty}}{{#removed}} (hidden){{/removed}}{{^removed}}{{^empty}}<pre tabindex="0"><code>{{value}}</code></pre>{{/empty}}{{/removed}}</div>{{/stdin}}
+  {{#stdout}}<div class="far-output"><strong>Output (stdout):</strong>{{> hidden-badge}}{{#empty}} (empty){{/empty}}{{#removed}} (hidden){{/removed}}{{^removed}}{{^empty}}<pre tabindex="0"><code>{{value}}</code></pre>{{/empty}}{{/removed}}</div>{{/stdout}}
+  {{#stderr}}<div class="far-output"><strong>Errors (stderr):</strong>{{> hidden-badge}}{{#empty}} (empty){{/empty}}{{#removed}} (hidden){{/removed}}{{^removed}}{{^empty}}<pre tabindex="0"><code>{{value}}</code></pre>{{/empty}}{{/removed}}</div>{{/stderr}}
+  {{#return_code}}<div class="far-output"><strong>Return code:</strong> {{#removed}}(hidden){{/removed}}{{^removed}}<code>{{value}}</code>{{/removed}}{{> hidden-badge}}</div>{{/return_code}}
+  {{#explanation}}<div class="far-output"><strong>What happened:</strong> {{.}}{{> hidden-badge}}</div>{{/explanation}}
+  {{#expected_output}}<div class="far-output"><strong>Expected output:</strong>{{> hidden-badge}}{{#empty}} (empty){{/empty}}{{#removed}} (hidden){{/removed}}{{^removed}}{{^empty}}<pre tabindex="0"><code>{{value}}</code></pre>{{/empty}}{{/removed}}</div>{{/expected_output}}
+  {{#diff}}{{> diff}}{{/diff}}
+{{#view.collapsible}}</div>
+</details>{{/view.collapsible}}
+{{^view.collapsible}}</div>{{/view.collapsible}}

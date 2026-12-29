@@ -1,0 +1,12 @@
+{
+  "gradable": false,
+  "at_fault": "instructor",
+  "message": "The tests for this question have a problem.",
+  "traceback": "Traceback (most recent call last):\n  File \"test_sum.py\", line 12, in test_sum\n    self.assertEqual(run.stdout, EXPECTD)\nNameError: name 'EXPECTD' is not defined\n",
+  "tests": [
+    {
+      "name": "Reads the file",
+      "status": "passed"
+    }
+  ]
+}

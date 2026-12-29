@@ -1,0 +1,12 @@
+{
+  "score": 0,
+  "tests": [
+    {
+      "name": "No leaks",
+      "status": "failed",
+      "message": "Your program leaked memory.",
+      "is_memory_test": true,
+      "leaked_bytes": 48
+    }
+  ]
+}
