@@ -225,7 +225,7 @@ If your results have test groups, check `view.is_group` as [our main template](t
 
 ### Partials
 
-`<partial>` takes a `name`, a `file-name` and an optional `directory`, which defaults to the element's. It replaces our partial with the same name, or adds a new one.
+`<partial>` takes a `name`, a `file-name` and an optional `directory`. Without a `directory`, it uses the `directory` attribute of `<flexible-autograder-results>`, which is `serverFilesCourse` unless you set it. A `<partial>` replaces our partial with the same name, or adds a new one.
 
 | Partial | What it shows |
 |---|---|
