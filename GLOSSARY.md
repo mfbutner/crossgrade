@@ -105,6 +105,22 @@ _Avoid_: Serializer
 **Emergency writer**:
 The last-resort path that reports an ungradable run when the emitter itself fails.
 
+**Results element**:
+The PL element that shows a student the result of a run.
+_Avoid_: Renderer, results display
+
+**Region**:
+One of the three areas the results element shows by default, in order: the header, the tests and the footer.
+_Avoid_: Section, panel
+
+**Test group**:
+One or more tests the results element shows together, with the information that applies to all of them.
+_Avoid_: Section, category
+
+**Program run**:
+One execution of a student program, as shown to a person: what it was given, what it produced and how it ended.
+_Avoid_: Run (unqualified)
+
 ### Grading
 
 **Score**:

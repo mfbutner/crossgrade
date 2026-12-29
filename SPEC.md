@@ -3726,9 +3726,61 @@ crash is not.
 
 ## 6. Open questions / future work
 
-1. **Custom `pl-question-element` design**: not yet started. The PrairieLearn emitted model,
-   `PLResults`, should be pinned now (even though the renderer comes later) so the two aren't
-   developed against a moving target.
+1. **The PrairieLearn results element: designed, not built.** Called the "custom
+   `pl-question-element`" elsewhere in this spec. It is named `flexible-autograder-results` and will
+   live in `prairielearn/flexible-autograder-results/`. ADR 0019 (it has its own format) and ADR
+   0020 (one main template with partials) have the main decisions and reasons. The rest of what was
+   agreed in December 2026:
+
+    **Default layout.** There are three collapsible regions: header, tests and footer. A region with
+    only a title shows no collapse control, and an empty region doesn't appear. The header's title
+    is followed by the score even when collapsed, as in `Score: 20/20 (100%)`. Default titles are
+    "Score", "Test Results" and "Footer", and a test without a name is "Test 1", by its position. A
+    collapsed test shows a check mark or an X, `[1/1]` and its name.
+
+    **Contents.** The header and footer have a title, a body and images. The tests region is a list
+    of tests and test groups, and a group can't contain another group. Both can have a
+    description, a message, images and a list of program runs. A program run can have a command,
+    stdin, stdout, stderr, a return code with a short explanation, expected output and a diff. With
+    several program runs, each is collapsible and only the last starts open. Images are data URLs
+    and aren't compressed further, since image formats already are.
+
+    **Pass or fail.** `status` decides. Without it, the element compares points earned to points
+    available. Without those, it shows no icon.
+
+    **Text.** Bodies, descriptions and messages are plain text unless marked as Markdown or HTML.
+    Everything in a program run is always escaped.
+
+    **Hidden data.** A region, test group, test, program run or single value can be hidden. The
+    student's page leaves out hidden tests and test groups and says that hidden tests exist. Other
+    hidden items keep their label and say they are hidden. A hidden failure doesn't open its test
+    group on the student's page, because that would reveal it. The manual grading page shows
+    everything, labeled as hidden from students.
+
+    **When something goes wrong.** An ungradable run shows "Not graded" and the reason, without the
+    tests. The manual grading page adds the traceback and the tests that finished. `at_fault` is
+    `submission`, `instructor` or `grader`. Unless it is `submission`, the student is asked to
+    contact their instructor and include the page's URL. The same request appears for a failed
+    grading job, results the element can't read, and a missing required field. For a missing field,
+    the student still sees the score, and the manual grading page names the template and the field. A
+    broken template or missing partial is PrairieLearn's normal error.
+
+    **Attributes, all optional.** `template` and `directory` choose the main template, and
+    `<partial name="..." file-name="..." directory="...">` inside the element supplies a partial.
+    A partial's `directory` defaults to the element's. The directory names are the ones
+    PrairieLearn's `pl-template` uses. `header-expanded`, `tests-expanded` and `footer-expanded`
+    default to true. `open-tests` and `open-test-groups` are `failed` (the default), `all` or
+    `none`. `show-contact` defaults to true, and `contact-email` adds an address.
+
+    **First version.** The element, a page documenting its format, automated tests, example results,
+    and a question in a real course that can show each example. Diffs are included, using handmade
+    examples and the look of `exploring_ideas/diff-demos/diffview/`.
+
+    **Separate work in Crossgrade.** The PrairieLearn adapter, chain and emitter. An optional
+    `max_points` for PrairieLearn, for display only. `hide_details` accepting names, such as
+    `{"stdin"}`, where hiding the expected output also hides the diff; this changes ADR 0018
+    (students see how their program was run). For a passed test, sending only its name, points,
+    description and message.
 2. **Helper methods for common workflows**: no concrete list yet. Revisit once enough real tests
    exist to show which patterns recur often enough to warrant a shared helper, rather than guessing
    upfront.

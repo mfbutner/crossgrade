@@ -7,4 +7,4 @@ PrairieLearn requires only `score` in `results.json`. The rest of the familiar f
 - The standard element is unsupported.
 - Sending structured diffs and compressed output both depend on our element existing. The standard renderer understands neither.
 
-Full reasoning: [SPEC.md](../../SPEC.md) §2 (platform facts), §6 item 1 (custom `pl-question-element` design).
+Full reasoning: [SPEC.md](../../SPEC.md) §2 (platform facts), §6 item 1 (the PrairieLearn results element).
