@@ -184,6 +184,43 @@ The image contains your tests, so anyone who can pull it can read them. To keep 
 
 To update an autograder, push the new image under the same tag. In our one check, in December 2026, the next submission used the new image without any change to the assignment's settings.
 
+## Add the C and C++ tools
+
+The base images have no compilers on PrairieLearn, and Ubuntu 22.04's old ones on Gradescope. `crossgrade-c-tools` adds the same newer tools to either. They cover C and C++ through C23 and C++23.
+
+| Tool | Version |
+|---|---|
+| gcc, g++ | 16.2 |
+| clang, clang++, clang-tidy | 23 |
+| make | 4.4.1 |
+| CMake | 4.5.2 |
+| gdb | Ubuntu's |
+
+```bash
+# In this repo. The first time takes 15 to 25 minutes, because it compiles gcc.
+docker build --platform linux/amd64 -t crossgrade-c-tools docker/c_tools
+```
+
+Then add two lines to your own Dockerfile, as both of [the C example's](examples/both_platforms_c) do:
+
+```dockerfile
+COPY --from=crossgrade-c-tools / /
+RUN install-c-tools
+```
+
+Pass `-std=c++23` for C++23, because g++ and clang++ use an older standard without it. State the standard for C too, because gcc and clang can differ.
+
+To lint a submission, compile it with clang-tidy. A warning then fails the test, and the student sees it:
+
+```python
+self.compile_student_program([
+    "clang-tidy", "--config={Checks: '-*,bugprone-*', WarningsAsErrors: '*'}",
+    "main.c", "--", "-std=c23",
+])
+```
+
+Some checks flag correct code, so choose them with care and run a passing fixture. Always pass `--config`. Without it, clang-tidy uses a `.clang-tidy` file from the submission, which can turn every check off. A student can still silence a line with a `NOLINT` comment.
+
 ## Set up PrairieLearn
 
 One public image serves every question in a course. It has your compilers and never your tests, because PrairieLearn adds each question's own.
@@ -192,7 +229,7 @@ One public image serves every question in a course. It has your compilers and ne
 # In this repo
 docker build --platform linux/amd64 -t crossgrade-prairielearn -f docker/prairielearn/Dockerfile .
 
-# In examples/both_platforms_c, or a course laid out like it
+# In examples/both_platforms_c, or a course laid out like it. It needs crossgrade-c-tools too.
 docker build --platform linux/amd64 --provenance=false -t ghcr.io/you/your-grader:v1 \
   -f prairielearn.Dockerfile .
 ```

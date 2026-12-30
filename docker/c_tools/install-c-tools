@@ -1,0 +1,32 @@
+#!/bin/sh
+# Finish installing the C and C++ tools, with the packages that depend on the Ubuntu version.
+set -e
+llvm=23
+. /etc/os-release
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y --no-install-recommends ca-certificates
+install -D -m 644 /usr/local/share/llvm.asc /etc/apt/keyrings/llvm.asc
+rm /usr/local/share/llvm.asc
+echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/llvm.asc] https://apt.llvm.org/$VERSION_CODENAME/ llvm-toolchain-$VERSION_CODENAME-$llvm main" \
+    > /etc/apt/sources.list.d/llvm.list
+apt-get update
+apt-get install -y --no-install-recommends \
+    "clang-$llvm" "clang-tidy-$llvm" "libclang-rt-$llvm-dev" gdb libc6-dev
+rm -rf /var/lib/apt/lists/*
+for tool in clang clang++ clang-tidy; do
+    ln -s "/usr/bin/$tool-$llvm" "/usr/local/bin/$tool"
+done
+
+# clang uses the newest gcc's C++ library, but looks for one only here.
+gcc=$(dirname "$(/usr/local/bin/gcc -print-libgcc-file-name)")
+ln -s "$gcc" /usr/lib/gcc/x86_64-linux-gnu/
+
+# gcc's own libraries. Ubuntu doesn't look there, and they must come before its older ones.
+echo /usr/local/lib64 > /etc/ld.so.conf.d/000-gcc.conf
+ldconfig
+
+# Let gdb show a std::vector's elements and not its pointers.
+echo 'add-auto-load-safe-path /usr/local/lib64' >> /etc/gdb/gdbinit
+rm "$0"

@@ -1457,8 +1457,10 @@ against a deployment shape the project doesn't have.
 and a separate Python 3.14. A single image for both platforms was the earlier plan, and it would
 have forced Gradescope's base onto PrairieLearn. PrairieLearn's builds on
 `ubuntu:24.04`, because Ubuntu 22.04 loses standard support in 2027, and has no compilers. A course
-adds what it needs in its own image. That image is public and serves every question, so it never has
-tests in it. Nothing in the harness depends on the base image.
+adds what it needs in its own image, such as the C and C++ tools in `docker/c_tools`. Those are
+compiled on Ubuntu 22.04, so that the same compiler works on both platforms. The course's image is
+public and serves every question, so it never has tests in it. Nothing in the harness depends on
+the base image.
 
 **The Gradescope entrypoint calls Python 3.14 by its full path.** Gradescope's own scripts need
 `python3` to stay 3.10 (§2). The `python` in the example below stands for that path.

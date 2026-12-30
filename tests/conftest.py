@@ -23,6 +23,7 @@ import pytest
 REPO = Path(__file__).parent.parent
 IMAGE = "crossgrade-gradescope:test"
 PL_IMAGE = "crossgrade-prairielearn:test"
+C_TOOLS_IMAGE = "crossgrade-c-tools:test"
 
 type Platform = Literal["gradescope", "prairielearn"]
 
@@ -279,6 +280,14 @@ def image() -> str:
 @pytest.fixture(scope="session")
 def pl_image() -> str:
     return build(PL_IMAGE, "prairielearn")
+
+
+@pytest.fixture(scope="session")
+def c_tools() -> str:
+    """This takes 15 to 25 minutes if Docker hasn't kept an earlier build."""
+    subprocess.run(["docker", "build", "-q", "-t", C_TOOLS_IMAGE, "docker/c_tools"],
+                   cwd=REPO, check=True)
+    return C_TOOLS_IMAGE
 
 
 def make_grade(where: str, tmp_path: Path, platform: Platform = "gradescope") -> Grade:

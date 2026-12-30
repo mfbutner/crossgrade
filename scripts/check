@@ -22,11 +22,14 @@ for platform in gradescope prairielearn; do
     docker build -t "crossgrade-$platform:test" -f "docker/$platform/Dockerfile" . \
         >"$logs/build-$platform" 2>&1 || touch "$logs/build-$platform.failed" &
 done
+# This compiles gcc if Docker hasn't kept an earlier build, which takes 15 to 25 minutes.
+docker build -t crossgrade-c-tools:test docker/c_tools \
+    >"$logs/build-c-tools" 2>&1 || touch "$logs/build-c-tools.failed" &
 wait
-for platform in gradescope prairielearn; do
-    if [ -e "$logs/build-$platform.failed" ]; then
-        cat "$logs/build-$platform"
-        echo "FAILED: the $platform image didn't build"
+for image in gradescope prairielearn c-tools; do
+    if [ -e "$logs/build-$image.failed" ]; then
+        cat "$logs/build-$image"
+        echo "FAILED: the $image image didn't build"
         exit 1
     fi
 done
