@@ -234,7 +234,7 @@ docker build --platform linux/amd64 --provenance=false -t ghcr.io/you/your-grade
   -f prairielearn.Dockerfile .
 ```
 
-To try the example as it is, use `-t crossgrade-both-platforms-c-prairielearn`, which is the name in its `info.json`.
+You don't need to build anything to try the example. Its `info.json` names a public image, `ghcr.io/mfbutner/crossgrade-prairielearn-c-example:v2`.
 
 Then, in your PrairieLearn course:
 

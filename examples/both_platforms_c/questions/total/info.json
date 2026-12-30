@@ -8,7 +8,7 @@
   "showCorrectAnswer": false,
   "gradingMethod": "External",
   "externalGradingOptions": {
-    "image": "crossgrade-both-platforms-c-prairielearn",
+    "image": "ghcr.io/mfbutner/crossgrade-prairielearn-c-example:v2",
     "timeout": 120
   }
 }
