@@ -113,14 +113,29 @@ def test_no_platform_exits_nonzero_and_names_the_variables(tmp_path: Path) -> No
     assert done.returncode != 0
     assert "CROSSGRADE_PLATFORM" in done.stdout
     assert "CROSSGRADE_GRADESCOPE_ROOT" in done.stdout
+    assert "CROSSGRADE_PRAIRIELEARN_ROOT" in done.stdout
     assert "Traceback" not in done.stdout
 
 
-def test_an_unsupported_platform_exits_nonzero(tmp_path: Path) -> None:
+def test_a_platform_that_does_not_match_the_root_exits_nonzero(tmp_path: Path) -> None:
     done = run_local(make_course(tmp_path), tmp_path, CROSSGRADE_PLATFORM="prairielearn")
     assert done.returncode != 0
     assert "prairielearn" in done.stdout
     assert "Traceback" not in done.stdout
+
+
+def test_an_unknown_platform_exits_nonzero(tmp_path: Path) -> None:
+    done = run_local(make_course(tmp_path), tmp_path, CROSSGRADE_PLATFORM="canvas")
+    assert done.returncode != 0
+    assert "'canvas'" in done.stdout
+    assert "Traceback" not in done.stdout
+
+
+def test_naming_two_platforms_exits_nonzero(tmp_path: Path) -> None:
+    done = run_local(
+        make_course(tmp_path), tmp_path, CROSSGRADE_PRAIRIELEARN_ROOT=str(tmp_path))
+    assert done.returncode != 0
+    assert "CROSSGRADE_GRADESCOPE_ROOT and CROSSGRADE_PRAIRIELEARN_ROOT" in done.stdout
 
 
 def test_a_root_that_does_not_exist_exits_nonzero(tmp_path: Path) -> None:

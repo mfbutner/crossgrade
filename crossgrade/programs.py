@@ -2,7 +2,7 @@
 
 import shlex
 import unittest
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from dataclasses import replace
 
 from crossgrade.errors import StudentProgramError
@@ -88,7 +88,7 @@ class ProgramRunner:
     ) -> ProgramResult:
         done = self._isolation.execute(request)
         result = done.result
-        run = self._describe(done, request.env or {}, hide_details, is_compile)
+        run = self._describe(done, request, hide_details, is_compile)
         message = None
         if done.problem is not None:
             message = f"{'The compiler' if is_compile else 'Your program'} {done.problem}."
@@ -112,8 +112,7 @@ class ProgramRunner:
         self._log.write(describe_programs([run], for_instructor=True))
 
     def _describe(
-        self, done: Execution, added_env: Mapping[str, str], hide_details: bool,
-        is_compile: bool,
+        self, done: Execution, request: Request, hide_details: bool, is_compile: bool,
     ) -> ProgramRun:
         result = done.result
         command = result.command
@@ -126,7 +125,8 @@ class ProgramRunner:
                 else str(result.cwd) if in_subdirectory else None
             ),
             added_env=_shorten(
-                " ".join(f"{name}={shlex.quote(value)}" for name, value in added_env.items())
+                " ".join(f"{name}={shlex.quote(value)}" 
+                         for name, value in (request.env or {}).items())
             ),
             stdin=_shorten(result.stdin),
             stdout=_shorten(result.stdout),
@@ -134,6 +134,7 @@ class ProgramRunner:
             ending=done.ending,
             hide_details=hide_details,
             is_compile=is_compile,
+            shell=request.shell,
             instructor_note=(
                 _shorten(f"Removed because it isn't allowed: {', '.join(map(repr, done.escapes))}")
                 if done.escapes else ""

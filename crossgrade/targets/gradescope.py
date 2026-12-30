@@ -9,7 +9,7 @@ from crossgrade.messages import (
     MAX_TEXT,
     describe_programs,
     failure_text,
-    instructor_summary,
+    instructor_report,
     shorten,
     student_message,
 )
@@ -17,7 +17,7 @@ from crossgrade.projection.common import denominate, sum_weighted
 from crossgrade.projection.models import PointsModel, TestResultWithPoints
 from crossgrade.projection.projection_set import ProjectionSet
 from crossgrade.projection.transform import start
-from crossgrade.result import Status, UngradableReason
+from crossgrade.result import Status
 
 VISIBLE = "visible"
 HIDDEN = "hidden"
@@ -69,7 +69,7 @@ class gradescope_ungradable:
             for test in model.tests
         )
         explanation = _hidden_entry(
-            "Why this run is ungradable", _instructor_report(reason, len(completed)),
+            "Why this run is ungradable", instructor_report(reason, len(completed)),
         )
         return replace(
             model,
@@ -186,6 +186,7 @@ def _hidden_entry(name: str, output: str) -> GradescopeTestResult:
     """An entry worth nothing that only the instructor sees."""
     return GradescopeTestResult(
         name=name,
+        test_class="",
         weight=0.0,
         score=0.0,
         status=Status.FAILED,
@@ -204,18 +205,3 @@ def _has_hidden_details(test: GradescopeTestResult) -> bool:
 def _plain(points: float) -> str:
     return str(points).removesuffix(".0")
 
-
-def _instructor_report(reason: UngradableReason, tests_run: int) -> str:
-    programs = describe_programs(
-        reason.programs_leading_to_it, already_shown=reason.message, for_instructor=True,
-    )
-    earlier = (
-        f"The test had already failed:\n{reason.earlier_failure.traceback}\n"
-        if reason.earlier_failure is not None else ""
-    )
-    return (
-        f"{instructor_summary(reason)}"
-        f"Tests that ran: {tests_run}\n\n"
-        f"{reason.error_type}: {reason.message}\n\n"
-        f"{reason.traceback}\n{earlier}{programs}"
-    )

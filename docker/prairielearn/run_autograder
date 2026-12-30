@@ -1,0 +1,8 @@
+#!/bin/sh
+# A fixed, neutral directory, so a relative path in a test fails the same way everywhere.
+cd /crossgrade || exit 1
+export CROSSGRADE_PLATFORM=prairielearn
+export CROSSGRADE_TESTS_DIR=/grade/tests
+# /grade is a directory on the host, so don't leave files owned by root in the tests.
+export PYTHONDONTWRITEBYTECODE=1
+exec /opt/crossgrade/bin/python -m crossgrade

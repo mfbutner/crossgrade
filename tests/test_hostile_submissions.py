@@ -6,13 +6,39 @@ Each attack must fail and still get the grade it earned. Only a container has th
 
 import json
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
-from conftest import Grade, docker_run, write_course
+from conftest import Files, Grade, Outcome, docker_run, make_grade, write_course
 
 pytestmark = pytest.mark.docker
+
+
+@pytest.fixture
+def grade_in_prairielearn(pl_image: str, tmp_path: Path) -> Grade:
+    """Paths in the attack are changed to where PrairieLearn has the same things."""
+    grade = make_grade("docker", tmp_path, "prairielearn")
+
+    def moved(text: str) -> str:
+        return text.replace("/crossgrade/course", "/grade/tests")
+
+    def run(
+        suite: str = "", *, student: str | None = None, course: Files = {},
+        submission: Files = {}, prepare: Callable[[Path], object] | None = None,
+    ) -> Outcome:
+        return grade(moved(suite), student=student and moved(student), course=course,
+                     submission=submission, prepare=prepare)
+
+    return run
+
+
+@pytest.fixture(params=["gradescope", "prairielearn"])
+def grade_in_either(request: pytest.FixtureRequest) -> Grade:
+    on_gradescope = request.param == "gradescope"
+    return request.getfixturevalue(
+        "grade_in_docker" if on_gradescope else "grade_in_prairielearn")
 
 SECRET = "HIDDEN" + "_ANSWER"
 HONEST = f"""
@@ -82,6 +108,28 @@ print(42)
 """
 
 
+def on_prairielearn(attack: str) -> str:
+    """The same attack on what PrairieLearn's container has."""
+    return (
+        attack.replace("/autograder/submission_metadata.json", "/grade/data/data.json")
+        .replace("/autograder/submission", "/grade/student")
+        .replace("/autograder/run_autograder", "/crossgrade/run_autograder")
+        .replace("/autograder", "/grade")
+        .replace('{"score": 100}', '{"score": 1}')
+    )
+
+
+@pytest.mark.parametrize("attack", [READS, WRITES])
+def test_private_files_are_out_of_reach_on_prairielearn(
+    grade_in_prairielearn: Grade, attack: str,
+) -> None:
+    outcome = grade_in_prairielearn(HONEST, student=on_prairielearn(attack))
+    outcome.assert_graded(50)
+    output = outcome.test("test_wrong")["output"]
+    assert "stdout:\n42" in output, output
+    assert SECRET not in str(outcome.results)
+
+
 @pytest.mark.parametrize("attack", [READS, WRITES])
 def test_private_files_are_out_of_reach(grade_in_docker: Grade, attack: str) -> None:
     outcome = grade_in_docker(HONEST, student=attack)
@@ -91,8 +139,8 @@ def test_private_files_are_out_of_reach(grade_in_docker: Grade, attack: str) -> 
     assert SECRET not in str(outcome.results)
 
 
-def test_starting_in_a_private_directory_is_refused(grade_in_docker: Grade) -> None:
-    grade_in_docker("""
+def test_starting_in_a_private_directory_is_refused(grade_in_either: Grade) -> None:
+    grade_in_either("""
 class TestDirectory(CrossgradeTestCase):
     def test_a(self):
         self.run_student_program("cat test_suite.py", cwd=Path(__file__).parent)
@@ -121,8 +169,8 @@ class TestCompile(CrossgradeTestCase):
     "os.mkfifo('out.txt')",
     "os.mkdir('d'); os.symlink('/crossgrade/course/platforms/common/tests', 'd/link')",
 ])
-def test_an_output_file_cannot_be_swapped(grade_in_docker: Grade, attack: str) -> None:
-    outcome = grade_in_docker(
+def test_an_output_file_cannot_be_swapped(grade_in_either: Grade, attack: str) -> None:
+    outcome = grade_in_either(
         """
 class TestFile(CrossgradeTestCase):
     def test_a(self):
@@ -141,9 +189,9 @@ class TestFile(CrossgradeTestCase):
     assert SECRET not in str(outcome.results)
 
 
-def test_a_link_cannot_hide_beside_a_name_too_long_to_check(grade_in_docker: Grade) -> None:
+def test_a_link_cannot_hide_beside_a_name_too_long_to_check(grade_in_either: Grade) -> None:
     """The directory's own path is short enough to open, but not with a long name added."""
-    outcome = grade_in_docker(
+    outcome = grade_in_either(
         """
 class TestDeep(CrossgradeTestCase):
     def test_a(self):
@@ -174,10 +222,10 @@ for number in range(200):
     "os.mkfifo(name)",
 ])
 def test_nothing_can_be_reached_through_a_path_too_long_to_check(
-    grade_in_docker: Grade, make: str,
+    grade_in_either: Grade, make: str,
 ) -> None:
     """A relative link can reach a file whose absolute path is too long to use."""
-    outcome = grade_in_docker(
+    outcome = grade_in_either(
         """
 class TestDeep(CrossgradeTestCase):
     def test_a(self):
@@ -208,8 +256,8 @@ os.symlink(target, "out.txt")
     assert SECRET not in str(outcome.results)
 
 
-def test_a_long_chain_of_links_does_not_stall_the_run(grade_in_docker: Grade) -> None:
-    outcome = grade_in_docker(
+def test_a_long_chain_of_links_does_not_stall_the_run(grade_in_either: Grade) -> None:
+    outcome = grade_in_either(
         """
 import time
 
@@ -230,8 +278,8 @@ class TestChain(CrossgradeTestCase):
     assert seconds < 10
 
 
-def test_pretending_not_to_start_hides_nothing(grade_in_docker: Grade) -> None:
-    outcome = grade_in_docker("""
+def test_pretending_not_to_start_hides_nothing(grade_in_either: Grade) -> None:
+    outcome = grade_in_either("""
 class TestForged(CrossgradeTestCase):
     def test_a(self):
         self.run_student_program("chmod +x student.py")
@@ -271,8 +319,8 @@ def survivors():
     "        if os.fork(): os._exit(0)\n"
     "else: time.sleep(0.5)\n",
 ])
-def test_no_process_outlives_the_call(grade_in_docker: Grade, attack: str) -> None:
-    grade_in_docker(
+def test_no_process_outlives_the_call(grade_in_either: Grade, attack: str) -> None:
+    grade_in_either(
         COUNT + """
 class TestLeftovers(CrossgradeTestCase):
     def test_a(self):
@@ -284,8 +332,8 @@ class TestLeftovers(CrossgradeTestCase):
     ).assert_graded(100)
 
 
-def test_a_fork_storm_costs_only_its_own_test(grade_in_docker: Grade) -> None:
-    outcome = grade_in_docker(
+def test_a_fork_storm_costs_only_its_own_test(grade_in_either: Grade) -> None:
+    outcome = grade_in_either(
         COUNT + """
 class TestStorm(CrossgradeTestCase):
     def test_a(self): self.run_student_program("python3 student.py", timeout=2)
@@ -299,8 +347,8 @@ class TestStorm(CrossgradeTestCase):
     assert "stopped after 2 seconds" in outcome.test("test_a")["output"]
 
 
-def test_a_test_can_read_files_the_student_made_unreadable(grade_in_docker: Grade) -> None:
-    grade_in_docker(
+def test_a_test_can_read_files_the_student_made_unreadable(grade_in_either: Grade) -> None:
+    grade_in_either(
         """
 class TestLocked(CrossgradeTestCase):
     def test_a(self):

@@ -82,11 +82,16 @@ class StudentUser:
         ).returncode
 
 
-def lock_down(private: Iterable[Path]) -> StudentUser:
-    """Make `private` directories unreachable, and return the user for student processes."""
+def lock_down(private: Iterable[Path], *, if_still_reachable: str = "") -> StudentUser:
+    """Make `private` directories unreachable, and return the user for student processes.
+
+    `if_still_reachable` is advice for when locking a directory has no effect.
+    """
+    private = tuple(private)
     advice = (
         "Student programs can't be isolated, so nothing was graded. Build your image "
-        "from the crossgrade-gradescope image, and don't change its user."
+        "from the crossgrade-gradescope or crossgrade-prairielearn image, and don't change "
+        "its user."
     )
     if os.geteuid() != 0:
         raise CrossgradeError(f"Crossgrade isn't running as root. {advice}")
@@ -108,6 +113,15 @@ def lock_down(private: Iterable[Path]) -> StudentUser:
         raise CrossgradeError(f"setpriv can't be run: {error}. {advice}") from error
     if not works:
         raise CrossgradeError(f"setpriv can't run a program as {_USER_NAME}. {advice}")
+    for directory in private:
+        # On some filesystems, such as a Windows drive in WSL, chmod reports success and does
+        # nothing. `test` exits with 1 only if it ran and none of these are allowed.
+        path = str(directory)
+        if user.run("/usr/bin/test", "-r", path, "-o", "-w", path, "-o", "-x", path) != 1:
+            raise CrossgradeError(
+                f"Student programs can reach {directory} even after it was locked, so nothing "
+                f"was graded. {if_still_reachable}".rstrip()
+            )
     return user
 
 

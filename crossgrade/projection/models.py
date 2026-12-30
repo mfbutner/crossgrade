@@ -30,3 +30,5 @@ class TestResultWithPoints(TestCaseResult):
 class PointsModel(DataModel):
     tests: tuple[TestResultWithPoints, ...] = ()
     total_score_in_points: float | None = None
+    max_points: float | None = None
+    """What the assignment is out of."""

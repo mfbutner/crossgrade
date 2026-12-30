@@ -1,0 +1,3 @@
+*
+!questions/*/tests
+**/__pycache__

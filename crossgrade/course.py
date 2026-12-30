@@ -12,6 +12,7 @@ from typing import Any, cast
 from crossgrade.collector import method_name
 from crossgrade.errors import CrossgradeError
 from crossgrade.projection.projection_set import ProjectionSet
+from crossgrade.shipped import Shipped
 from crossgrade.testcase import CrossgradeTestCase
 
 COMMON = "common"
@@ -20,10 +21,13 @@ COMMON = "common"
 class Course:
     """The parts of a course that belong to one active platform."""
 
-    def __init__(self, tests_dir: Path, platform: str) -> None:
+    def __init__(self, tests_dir: Path, shipped: Shipped, shared_code: Path | None) -> None:
+        """`shared_code` is another directory the course's code may import from."""
         self._tests_dir = tests_dir
+        self._shipped = shipped
+        self._shared_code = shared_code
         self._platforms_dir = tests_dir / "platforms"
-        self._platform = platform
+        self._platform = shipped.platform
 
     def load_declaration(self) -> None:
         """Import `platforms/__init__.py` and check it against the directories present."""
@@ -34,6 +38,9 @@ class Course:
                 "to it."
             )
         sys.path.insert(0, str(self._tests_dir))
+        if self._shared_code is not None:
+            # Last, so that a shared file can't replace a module of the same name.
+            sys.path.append(str(self._shared_code))
         module = importlib.import_module("platforms")
         enums = [
             value for value in vars(module).values()
@@ -64,12 +71,14 @@ class Course:
     def load_projections(self) -> ProjectionSet[Any]:
         usual = (
             "It usually contains:\n\n"
-            "    from crossgrade import gradescope_standard\n\n"
-            "    PROJECTIONS = gradescope_standard(max_points=100)\n\n"
+            f"    from crossgrade import {self._shipped.factory}\n\n"
+            f"    PROJECTIONS = {self._shipped.factory}(max_points=100)\n\n"
             "where max_points is what the assignment is out of."
         )
         name = f"platforms/{self._platform}/projections.py"
         if not (self._tests_dir / name).is_file():
+            if self._shipped.default_projections is not None:
+                return self._shipped.default_projections
             raise CrossgradeError(f"{name} is missing. {usual}")
         module = importlib.import_module(f"platforms.{self._platform}.projections")
         if not hasattr(module, "PROJECTIONS"):

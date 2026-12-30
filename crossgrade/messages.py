@@ -15,17 +15,22 @@ def student_message(reason: UngradableReason) -> str:
             f"autograder. This was not caused by your submission. {_NO_GRADE}\n\n"
             "Please contact your instructor."
         )
+    because = "" if reason.fault_declared else " because of an error in your code"
+    return (
+        f"Your submission could not be graded{because}. {_NO_GRADE}\n\n"
+        f"{submission_problem(reason)}"
+    )
+
+
+def submission_problem(reason: UngradableReason) -> str:
+    """What a student has to fix after a submission fault."""
     if reason.fault_declared:
-        return (
-            f"Your submission could not be graded. {_NO_GRADE}\n\n"
-            f"{reason.message}\n\nPlease fix this and resubmit."
-        )
+        return f"{reason.message}\n\nPlease fix this and resubmit."
     problem = _exception_text(reason.error_type, reason.message)
     if reason.program is not None:
         problem += "\n\n" + describe_programs([reason.program], already_shown=reason.message)
     return (
-        f"Your submission could not be graded because of an error in your code. {_NO_GRADE}"
-        f"\n\n{problem}\n\n"
+        f"{problem}\n\n"
         "Please fix this and resubmit. If you believe your code is correct, contact your "
         "instructor."
     )
@@ -42,18 +47,39 @@ def instructor_summary(reason: UngradableReason) -> str:
     return summary
 
 
+def instructor_report(reason: UngradableReason, tests_run: int) -> str:
+    """Everything known about why a run stopped. It ignores `hide_details`."""
+    programs = describe_programs(
+        reason.programs_leading_to_it, already_shown=reason.message, for_instructor=True,
+    )
+    earlier = (
+        f"The test had already failed:\n{reason.earlier_failure.traceback}\n"
+        if reason.earlier_failure is not None else ""
+    )
+    return (
+        f"{instructor_summary(reason)}"
+        f"Tests that ran: {tests_run}\n\n"
+        f"{reason.error_type}: {reason.message}\n\n"
+        f"{reason.traceback}\n{earlier}{programs}"
+    )
+
+
 def failure_text(failure: Failure | None, programs: Iterable[ProgramRun]) -> str:
     """What the student sees on a test: why it failed and how their programs ran."""
     if failure is None:
         return ""
-    if failure.student_traceback:
-        text = f"{failure.student_traceback}{failure.exception_type}: {failure.message}"
-    elif failure.exception_type == "AssertionError":
-        text = failure.message or "An assertion failed."
-    else:
-        text = _exception_text(failure.exception_type, failure.message)
+    text = failure_message(failure)
     described = describe_programs(programs, already_shown=failure.message)
     return f"{text}\n\n{described}" if described else text
+
+
+def failure_message(failure: Failure) -> str:
+    """Why a test failed, without the student programs it ran."""
+    if failure.student_traceback:
+        return f"{failure.student_traceback}{failure.exception_type}: {failure.message}"
+    if failure.exception_type == "AssertionError":
+        return failure.message or "An assertion failed."
+    return _exception_text(failure.exception_type, failure.message)
 
 
 def describe_programs(

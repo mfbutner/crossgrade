@@ -8,6 +8,8 @@ The working copy is `/student/submission`, and everything private is under a dir
 
 Reading as root has a risk of its own. A student process can replace `out.txt` with a link to a hidden test, which it can't read but the test can. After every student process, and once before any test runs, the harness removes links that lead out of the working copy and named pipes, and reports a submission fault.
 
+Locking a directory can have no effect. On a Windows drive mounted in WSL, `chmod` reports success and changes nothing, and a local PrairieLearn's jobs directory can be on one. After locking, the harness checks as the student that each private directory is out of reach, and otherwise stops the run as an instructor fault. A warning would be easy to miss.
+
 ## Considered options
 
 - **Access control lists.** A file's owner can remove them.

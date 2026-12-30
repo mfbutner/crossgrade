@@ -5,37 +5,65 @@ import sys
 from collections.abc import Mapping
 from pathlib import Path
 
+from crossgrade.adapters.base import Adapter
 from crossgrade.adapters.gradescope import GradescopeAdapter
+from crossgrade.adapters.prairielearn import SHARED_FILES_VARIABLE, PrairieLearnAdapter
 from crossgrade.errors import CrossgradeError
 from crossgrade.log import InstructorLog
 from crossgrade.pipeline import grade
-from crossgrade.platforms import GRADESCOPE
+from crossgrade.platforms import PRAIRIELEARN
+from crossgrade.shipped import SHIPPED
+
+_ADAPTERS = {adapter.platform: adapter for adapter in (GradescopeAdapter, PrairieLearnAdapter)}
 
 
-def resolve_adapter(environ: Mapping[str, str]) -> GradescopeAdapter:
+def resolve_adapter(environ: Mapping[str, str]) -> Adapter:
     """Find the active platform, which is always stated and never inferred."""
     platform = environ.get("CROSSGRADE_PLATFORM")
-    root = environ.get("CROSSGRADE_GRADESCOPE_ROOT")
-    if not platform and not root:
+    roots = {
+        name: environ[adapter.root_variable] for name, adapter in _ADAPTERS.items()
+        if environ.get(adapter.root_variable)
+    }
+    variables = " or ".join(adapter.root_variable for adapter in _ADAPTERS.values())
+    if platform and platform not in _ADAPTERS:
+        supported = " and ".join(repr(name) for name in _ADAPTERS)
         raise CrossgradeError(
-            "No platform is configured. Neither CROSSGRADE_PLATFORM nor "
-            "CROSSGRADE_GRADESCOPE_ROOT is set.\n"
-            "To run locally, set CROSSGRADE_GRADESCOPE_ROOT to a directory that contains "
-            "the submission in submission/. For example:\n\n"
+            f"CROSSGRADE_PLATFORM is {platform!r}. Only {supported} are supported."
+        )
+    stated = {*roots, platform} if platform else {*roots}
+    if len(stated) > 1:
+        names = [_ADAPTERS[name].root_variable for name in roots]
+        if platform:
+            names.append(f"CROSSGRADE_PLATFORM={platform}")
+        raise CrossgradeError(
+            f"{' and '.join(names)} are set, but they are for different platforms. A run "
+            "reports to only one."
+        )
+    if not stated:
+        raise CrossgradeError(
+            f"No platform is configured. None of CROSSGRADE_PLATFORM, {variables} is set.\n"
+            "To run locally, set one of these to a directory that contains the submission. "
+            "It is in submission/ for Gradescope and student/ for PrairieLearn. For "
+            "example:\n\n"
             "    CROSSGRADE_GRADESCOPE_ROOT=fixtures/passing python -m crossgrade\n\n"
-            "In a Gradescope image, set CROSSGRADE_PLATFORM=gradescope."
+            "In an image, set CROSSGRADE_PLATFORM to gradescope or prairielearn."
         )
-    if platform and platform != GRADESCOPE:
-        raise CrossgradeError(
-            f"CROSSGRADE_PLATFORM is {platform!r}. Only {GRADESCOPE!r} is supported."
-        )
-    if not root:
-        return GradescopeAdapter()
-    if not Path(root).is_dir():
-        raise CrossgradeError(
-            f"CROSSGRADE_GRADESCOPE_ROOT is {root!r}, which is not a directory."
-        )
-    return GradescopeAdapter(Path(root).resolve())
+    (name,) = stated
+    root = None
+    if name in roots:
+        root = _directory(_ADAPTERS[name].root_variable, roots[name])
+    if name != PRAIRIELEARN:
+        return _ADAPTERS[name](root)
+    shared_files = None
+    if root is not None and environ.get(SHARED_FILES_VARIABLE):
+        shared_files = _directory(SHARED_FILES_VARIABLE, environ[SHARED_FILES_VARIABLE])
+    return PrairieLearnAdapter(root, shared_files=shared_files)
+
+
+def _directory(variable: str, value: str) -> Path:
+    if not Path(value).is_dir():
+        raise CrossgradeError(f"{variable} is {value!r}, which is not a directory.")
+    return Path(value).resolve()
 
 
 def main() -> int:
@@ -45,7 +73,7 @@ def main() -> int:
         adapter.prepare_results()
         tests_dir = Path(os.environ.get("CROSSGRADE_TESTS_DIR") or ".").resolve()
         log = InstructorLog()
-        adapter.write_results(grade(adapter, tests_dir, log))
+        adapter.write_results(grade(adapter, SHIPPED[adapter.platform], tests_dir, log))
         log.write(f"Wrote {adapter.results_path}")
     except (CrossgradeError, OSError) as error:
         print(f"crossgrade: {error}", file=sys.stderr, flush=True)

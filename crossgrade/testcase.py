@@ -16,30 +16,40 @@ from crossgrade.result import ProgramResult
 _NOT_LAUNCHED = (
     "This suite must be run by Crossgrade, not by `python -m unittest` or an editor's "
     "test button. From the directory containing platforms/, set "
-    "CROSSGRADE_GRADESCOPE_ROOT to a directory that contains submission/, then run "
+    "CROSSGRADE_GRADESCOPE_ROOT to a directory that contains submission/, or "
+    "CROSSGRADE_PRAIRIELEARN_ROOT to one that contains student/, then run "
     "`python -m crossgrade`."
 )
 
 
-class _Attached[T]:
+class Attached[T]:
     """Reads something every test in a run shares, or explains why it isn't there."""
 
-    value: T | None = None
+    def __init__(self, missing: str) -> None:
+        self._value: T | None = None
+        self._missing = missing
+
+    def attach(self, value: T | str) -> None:
+        """Text is the reason there is no value."""
+        if isinstance(value, str):
+            self._missing = value
+        else:
+            self._value = value
 
     def __get__(self, instance: object, owner: type | None = None) -> T:
-        if self.value is None:
-            raise CrossgradeError(_NOT_LAUNCHED)
-        return self.value
+        if self._value is None:
+            raise CrossgradeError(self._missing)
+        return self._value
 
 
-_student_dir = _Attached[Path]()
-_programs = _Attached[ProgramRunner]()
+_student_dir = Attached[Path](_NOT_LAUNCHED)
+_programs = Attached[ProgramRunner](_NOT_LAUNCHED)
 
 
 def attach(programs: ProgramRunner) -> None:
     """Give every test in this run the working copy and a way to run commands in it."""
-    _student_dir.value = programs.student_dir
-    _programs.value = programs
+    _student_dir.attach(programs.student_dir)
+    _programs.attach(programs)
 
 
 class CrossgradeTestCase(unittest.TestCase):

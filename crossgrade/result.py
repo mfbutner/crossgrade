@@ -63,6 +63,8 @@ class ProgramRun:
     """Such as "crashed: segmentation fault"."""
     hide_details: bool
     is_compile: bool
+    shell: bool = False
+    """Whether `command` was run by a shell."""
     when: str | None = None
     """When it ran, such as "before the tests", or `None` if a test ran it."""
     instructor_note: str = ""
@@ -83,14 +85,23 @@ class Failure:
 @dataclass(frozen=True, kw_only=True)
 class TestCaseResult:
     name: str
+    test_class: str
+    """The full name of its class, including the module."""
     weight: float
     score: float
     """The fraction of this test's weight that was earned."""
     status: Status
     failure: Failure | None = None
-    programs: tuple[ProgramRun, ...] = ()
-    """The student programs this test's class ran in `setUpClass`, then the test's own.
-    Compiling is included only when it failed."""
+    class_programs: tuple[ProgramRun, ...] = ()
+    """The student programs this test's class ran in `setUpClass`."""
+    own_programs: tuple[ProgramRun, ...] = ()
+    """The student programs the test itself ran. In both, compiling is included only when
+    it failed."""
+
+    @property
+    def programs(self) -> tuple[ProgramRun, ...]:
+        """Every student program that explains this test's result, in the order they ran."""
+        return (*self.class_programs, *self.own_programs)
 
 
 @dataclass(frozen=True, kw_only=True)

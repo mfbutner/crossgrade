@@ -49,8 +49,10 @@ class Attributor:
     exception can involve student code.
     """
 
-    def __init__(self, student_dir: Path | None = None) -> None:
+    def __init__(self, student_dir: Path | None = None, *, import_hint: str = "") -> None:
+        """`import_hint` is added to an error about a module that wasn't found."""
         self._student_dir = student_dir
+        self._import_hint = import_hint
 
     def involves_student_code(self, exc: BaseException) -> bool:
         # A student program runs in its own process, so it leaves no frame here.
@@ -87,6 +89,10 @@ class Attributor:
     def reason(self, exc: BaseException, *, phase: str, where: str | None = None
                ) -> UngradableReason:
         fault, declared = self._fault(exc)
+        if self._import_hint and isinstance(exc, ModuleNotFoundError) and (
+            fault is not Fault.SUBMISSION
+        ):
+            exc.add_note(self._import_hint)
         return UngradableReason(
             fault=fault,
             fault_declared=declared,

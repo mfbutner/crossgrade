@@ -1,0 +1,178 @@
+"""The results file for our PrairieLearn element, and how it is kept small enough.
+
+The element's README documents the format. PrairieLearn throws away a results file that is
+too large, and the student then gets no grade, so this shortens the output in it instead.
+"""
+
+import base64
+import json
+import lzma
+from collections.abc import Callable, Mapping
+from dataclasses import asdict, dataclass, replace
+from typing import Any
+
+from crossgrade.emit import EmitModel
+from crossgrade.errors import CrossgradeError
+
+MAX_BYTES = 1_000_000
+"""PrairieLearn allows 1 MiB. Its documentation says 1 MB, so stay under the smaller one."""
+MAX_UNCOMPRESSED_BYTES = 8 * 1024 * 1024
+"""The most the element will decompress."""
+
+_LEFT_OUT = "The results were too large, so the output that belongs here was left out."
+
+
+@dataclass(frozen=True, kw_only=True)
+class Hidden:
+    """Text that only an instructor sees."""
+
+    value: str
+    hidden: bool = True
+
+
+@dataclass(frozen=True, kw_only=True)
+class PLProgramRun:
+    command: str | Hidden
+    stdin: str | Hidden
+    stdout: str | Hidden | None
+    stderr: str | Hidden | None
+    explanation: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class PLTest:
+    """A test, or a test group if it has `tests`."""
+
+    name: str
+    status: str
+    score: float | None = None
+    points: float | None = None
+    max_points: float | None = None
+    message: str | None = None
+    program_runs: tuple[PLProgramRun, ...] | None = None
+    tests: tuple[PLTest, ...] | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class PLResults(EmitModel):
+    """A field that is `None` is left out of the file."""
+
+    score: float | None = None
+    gradable: bool | None = None
+    points: float | None = None
+    max_points: float | None = None
+    at_fault: str | None = None
+    message: str | None = None
+    traceback: str | None = None
+    tests: tuple[PLTest, ...] = ()
+
+
+type _Place = tuple[int, ...]
+"""Where a test is: its position, or its group's position and then its own."""
+
+
+def to_bytes(results: PLResults) -> bytes:
+    """The results file, shortened only as much as it has to be."""
+    whole = _encode(results)
+    if whole is not None:
+        return whole
+    outputs = {
+        place: test for place, test in _places(results)
+        if test.message is not None or test.program_runs is not None
+    }
+    largest_first = sorted(outputs, key=lambda place: _size(outputs[place]), reverse=True)
+    *others, smallest = largest_first or [()]
+    without = {place: _replace_output(outputs[place], _LEFT_OUT) for place in others}
+
+    # The last output isn't removed, because its beginning always fits.
+    shortened = _cut_least(
+        len(others), lambda count: _put(results, {p: without[p] for p in others[:count]}),
+    )
+    if shortened is None and smallest:
+        last = outputs[smallest]
+        runs = last.program_runs or ()
+        shortened = _cut_least(len(runs), lambda count: _put(results, without | {
+            smallest: last if count == 0 else _replace_output(
+                last, f"The results were too large, so only the first {len(runs) - count} of "
+                f"{len(runs)} student programs are shown.\n\n{last.message or ''}".rstrip(),
+                runs[:len(runs) - count],
+            ),
+        }))
+    if shortened is None:
+        raise CrossgradeError(
+            f"The results are over {MAX_BYTES:,} bytes even without any test's output. "
+            "Use fewer tests, or shorter names."
+        )
+    return shortened
+
+
+def _cut_least(most: int, cut: Callable[[int], PLResults]) -> bytes | None:
+    """The first of `cut(0)`, `cut(1)` and so on that fits, or `None` if `cut(most)` doesn't.
+
+    Compressing takes seconds when the results are this large, so this doesn't try them all.
+    """
+    best = _encode(cut(most))
+    if best is None:
+        return None
+    too_large, fits = -1, most
+    while fits - too_large > 1:
+        middle = (too_large + fits) // 2
+        encoded = _encode(cut(middle))
+        if encoded is None:
+            too_large = middle
+        else:
+            fits, best = middle, encoded
+    return best
+
+
+def _encode(results: PLResults) -> bytes | None:
+    """The file as it would be written, compressed if needed, or `None` if it is too large."""
+    content = _fields(results)
+    plain = json.dumps(content, allow_nan=False).encode()
+    if len(plain) <= MAX_BYTES:
+        return plain
+    if len(plain) > MAX_UNCOMPRESSED_BYTES:
+        return None
+    # PrairieLearn reads these itself, so they can't be compressed.
+    outside = {name: content[name] for name in ("score", "gradable") if name in content}
+    packed = json.dumps(outside | {
+        "encoding": "lzma+base64",
+        "data": base64.b64encode(lzma.compress(plain)).decode(),
+    }).encode()
+    return packed if len(packed) <= MAX_BYTES else None
+
+
+def _fields(value: PLResults | PLTest) -> dict[str, Any]:
+    return asdict(value, dict_factory=lambda items: {
+        name: item for name, item in items if item is not None
+    })
+
+
+def _size(test: PLTest) -> int:
+    return len(json.dumps(_fields(replace(test, tests=None))))
+
+
+def _places(results: PLResults) -> list[tuple[_Place, PLTest]]:
+    places: list[tuple[_Place, PLTest]] = []
+    for index, test in enumerate(results.tests):
+        places.append(((index,), test))
+        places += [((index, inner), each) for inner, each in enumerate(test.tests or ())]
+    return places
+
+
+def _replace_output(
+    test: PLTest, message: str, runs: tuple[PLProgramRun, ...] = (),
+) -> PLTest:
+    return replace(test, message=message, program_runs=runs or None)
+
+
+def _put(results: PLResults, changed: Mapping[_Place, PLTest]) -> PLResults:
+    tests: list[PLTest] = []
+    for index, original in enumerate(results.tests):
+        test = changed.get((index,), original)
+        if original.tests is not None:
+            test = replace(test, tests=tuple(
+                changed.get((index, inner), each) for inner, each in enumerate(original.tests)
+            ))
+        tests.append(test)
+    return replace(results, tests=tuple(tests))

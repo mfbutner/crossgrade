@@ -109,11 +109,13 @@ class Collector(unittest.TestResult):
         self._log.write(f"  {self._status}")
         self._tests.append(TestCaseResult(
             name=method_name(test),
+            test_class=test.id().rpartition(".")[0],
             weight=self._weights[test.id()],
             score=1.0 if self._status is Status.PASSED else 0.0,
             status=self._status,
             failure=self._failure,
-            programs=programs,
+            class_programs=tuple(run for run in programs if run.when is not None),
+            own_programs=tuple(run for run in programs if run.when is None),
         ))
         self._failure = None
 

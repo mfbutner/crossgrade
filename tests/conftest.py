@@ -1,10 +1,13 @@
 """Run the real `python -m crossgrade` command on a small course and a submission.
 
 Every test that uses `grade` runs twice, once locally and once in the built
-Gradescope image, against the same expected results.
+Gradescope image, against the same expected results. `grade_prairielearn` does the same for
+PrairieLearn, and `grade_anywhere` runs all four.
 """
 
+import base64
 import json
+import lzma
 import os
 import shutil
 import subprocess
@@ -13,12 +16,15 @@ import uuid
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol, override
 
 import pytest
 
 REPO = Path(__file__).parent.parent
 IMAGE = "crossgrade-gradescope:test"
+PL_IMAGE = "crossgrade-prairielearn:test"
+
+type Platform = Literal["gradescope", "prairielearn"]
 
 DECLARATION = """
 from enum import StrEnum
@@ -29,6 +35,8 @@ import crossgrade
 class Platforms(StrEnum):
     GRADESCOPE = crossgrade.GRADESCOPE
 """
+
+PL_DECLARATION = DECLARATION.replace("GRADESCOPE", "PRAIRIELEARN")
 
 PROJECTIONS = """
 from crossgrade import gradescope_standard
@@ -113,6 +121,62 @@ class Outcome:
         assert "resubmit" in self.results["output"]
 
 
+@dataclass
+class PrairieLearnOutcome(Outcome):
+    """Offers a PrairieLearn results file in Gradescope's terms, so that a test can check both.
+
+    `written` is what was really in the file, after decompressing it.
+    """
+
+    written: dict[str, Any]
+
+    @classmethod
+    def read(cls, exit_code: int, stdout: str, results: dict[str, Any]) -> PrairieLearnOutcome:
+        if "encoding" in results:
+            packed = lzma.decompress(base64.b64decode(results["data"]))
+            results = json.loads(packed) | {
+                name: results[name] for name in ("score", "gradable") if name in results}
+        tests: list[dict[str, Any]] = []
+        if results.get("gradable") is False:
+            tests.append({"name": "Why this run is ungradable", "output": results["traceback"]})
+        for entry in results.get("tests", ()):
+            for test in entry.get("tests", [entry]):
+                output = [test.get("message", "")]
+                for run in test.get("program_runs", ()):
+                    output += [f"{name}:\n{value}" for name, value in run.items()]
+                tests.append(test | {"output": "\n\n".join(output)})
+        return cls(exit_code, stdout, {"output": results.get("message", ""), "tests": tests},
+                   results)
+
+    @override
+    def assert_graded(self, score: float) -> None:
+        assert self.exit_code == 0
+        assert "gradable" not in self.written, self.stdout
+        assert self.written["score"] == pytest.approx(score / 100, abs=1e-4), self.stdout
+
+    @override
+    def assert_ungradable(self, *instructor_sees: str) -> None:
+        assert self.exit_code == 0, self.stdout
+        assert self.written["gradable"] is False
+        assert "score" not in self.written
+        assert not any("score" in test or "points" in test for test in self.tests)
+        for text in instructor_sees:
+            assert text in self.written["traceback"]
+            assert text in self.stdout
+
+    @override
+    def assert_instructor_fault(self, *instructor_sees: str) -> None:
+        self.assert_ungradable(*instructor_sees)
+        assert self.written["at_fault"] == "instructor"
+        assert "resubmit" not in self.written["message"]
+
+    @override
+    def assert_submission_fault(self, *instructor_sees: str) -> None:
+        self.assert_ungradable(*instructor_sees)
+        assert self.written["at_fault"] == "submission"
+        assert "resubmit" in self.written["message"]
+
+
 def write_files(root: Path, files: Files) -> None:
     for name, content in files.items():
         if content is not None:
@@ -121,10 +185,13 @@ def write_files(root: Path, files: Files) -> None:
             path.write_text(content)
 
 
-def write_course(course: Path, suite: str, files: Files = {}) -> None:
+def write_course(
+    course: Path, suite: str, files: Files = {}, platform: Platform = "gradescope",
+) -> None:
+    on_gradescope = platform == "gradescope"
     write_files(course, {
-        "platforms/__init__.py": DECLARATION,
-        "platforms/gradescope/projections.py": PROJECTIONS,
+        "platforms/__init__.py": DECLARATION if on_gradescope else PL_DECLARATION,
+        "platforms/gradescope/projections.py": PROJECTIONS if on_gradescope else None,
         "platforms/common/tests/test_suite.py": SUITE_HEADER + suite,
     } | dict(files))
 
@@ -142,12 +209,14 @@ class Grade(Protocol):
         ...
 
 
-def run_local(course: Path, root: Path, **env: str) -> subprocess.CompletedProcess[str]:
+def run_local(
+    course: Path, root: Path, *, platform: Platform = "gradescope", **env: str,
+) -> subprocess.CompletedProcess[str]:
     clean = {k: v for k, v in os.environ.items() if not k.startswith("CROSSGRADE_")}
     return subprocess.run(
         [sys.executable, "-m", "crossgrade"],
         cwd=course,
-        env=clean | {"CROSSGRADE_GRADESCOPE_ROOT": str(root)} | env,
+        env=clean | {f"CROSSGRADE_{platform.upper()}_ROOT": str(root)} | env,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60,
     )
 
@@ -186,16 +255,37 @@ def run_docker(course: Path, root: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
-@pytest.fixture(scope="session")
-def image() -> str:
+def run_docker_prairielearn(course: Path, root: Path) -> subprocess.CompletedProcess[str]:
+    """The way PrairieLearn does, except that the tests can't be modified."""
+    (root / "tests").mkdir()
+    return docker_run(
+        "--network", "none", "-v", f"{root}:/grade", "-v", f"{course}:/grade/tests:ro", PL_IMAGE,
+    )
+
+
+def build(image: str, platform: Platform) -> str:
     subprocess.run(
-        ["docker", "build", "-q", "-t", IMAGE, "-f", "docker/gradescope/Dockerfile", "."],
+        ["docker", "build", "-q", "-t", image, "-f", f"docker/{platform}/Dockerfile", "."],
         cwd=REPO, check=True,
     )
-    return IMAGE
+    return image
 
 
-def make_grade(where: str, tmp_path: Path) -> Grade:
+@pytest.fixture(scope="session")
+def image() -> str:
+    return build(IMAGE, "gradescope")
+
+
+@pytest.fixture(scope="session")
+def pl_image() -> str:
+    return build(PL_IMAGE, "prairielearn")
+
+
+def make_grade(where: str, tmp_path: Path, platform: Platform = "gradescope") -> Grade:
+    on_gradescope = platform == "gradescope"
+    name = "submission" if on_gradescope else "student"
+    in_docker = run_docker if on_gradescope else run_docker_prairielearn
+
     def run(
         suite: str = "", *, student: str | None = None, course: Files = {},
         submission: Files = {}, prepare: Callable[[Path], object] | None = None,
@@ -203,23 +293,29 @@ def make_grade(where: str, tmp_path: Path) -> Grade:
         course_dir, root = tmp_path / "course", tmp_path / "root"
         for directory in (course_dir, root):
             shutil.rmtree(directory, ignore_errors=True)
-        (root / "submission").mkdir(parents=True)
+        supplied = root / name
+        supplied.mkdir(parents=True)
         (root / "results").mkdir()
-        write_course(course_dir, suite, course)
-        write_files(root / "submission", {"student.py": student} | dict(submission))
-        for path in (root / "submission").rglob("*"):
-            path.chmod(0o755)  # Crossgrade must remove this, as Gradescope does.
+        write_course(course_dir, suite, course, platform)
+        write_files(supplied, {"student.py": student} | dict(submission))
+        for path in supplied.rglob("*"):
+            path.chmod(0o755)  # Crossgrade must remove this, as the platforms do.
         if prepare is not None:
-            prepare(root / "submission")
-        before = snapshot(root / "submission")
+            prepare(supplied)
+        before = snapshot(supplied)
 
-        done = (run_docker if where == "docker" else run_local)(course_dir, root)
+        done = (
+            in_docker(course_dir, root) if where == "docker"
+            else run_local(course_dir, root, platform=platform)
+        )
 
-        after = snapshot(root / "submission")
+        after = snapshot(supplied)
         assert after == before, "the submission the platform supplied was modified"
         results_path = root / "results" / "results.json"
         assert results_path.exists(), done.stdout
-        return Outcome(done.returncode, done.stdout, json.loads(results_path.read_text()))
+        results = json.loads(results_path.read_text())
+        kind = Outcome if on_gradescope else PrairieLearnOutcome.read
+        return kind(done.returncode, done.stdout, results)
 
     return run
 
@@ -230,6 +326,60 @@ def grade(request: pytest.FixtureRequest, tmp_path: Path) -> Grade:
     if where == "docker":
         request.getfixturevalue("image")
     return make_grade(where, tmp_path)
+
+
+PRAIRIELEARN_RUNS = [
+    pytest.param(("prairielearn", "local"), id="prairielearn-local"),
+    pytest.param(("prairielearn", "docker"), id="prairielearn-docker", marks=pytest.mark.docker),
+]
+
+
+@pytest.fixture(params=[
+    pytest.param(("gradescope", "local"), id="gradescope-local"),
+    pytest.param(("gradescope", "docker"), id="gradescope-docker", marks=pytest.mark.docker),
+    *PRAIRIELEARN_RUNS,
+])
+def grade_anywhere(request: pytest.FixtureRequest, tmp_path: Path) -> Grade:
+    """For what is the same on every platform."""
+    platform, where = request.param
+    if where == "docker":
+        request.getfixturevalue("image" if platform == "gradescope" else "pl_image")
+    return make_grade(where, tmp_path, platform)
+
+
+class GradePrairieLearn(Protocol):
+    def __call__(
+        self, suite: str = "", *, student: str | None = None, course: Files = {},
+        submission: Files = {},
+    ) -> PrairieLearnOutcome: ...
+
+
+def make_grade_prairielearn(where: str, tmp_path: Path) -> GradePrairieLearn:
+    grade = make_grade(where, tmp_path, "prairielearn")
+
+    def run(
+        suite: str = "", *, student: str | None = None, course: Files = {},
+        submission: Files = {},
+    ) -> PrairieLearnOutcome:
+        outcome = grade(suite, student=student, course=course, submission=submission)
+        assert isinstance(outcome, PrairieLearnOutcome)
+        return outcome
+
+    return run
+
+
+@pytest.fixture(params=PRAIRIELEARN_RUNS)
+def grade_prairielearn(request: pytest.FixtureRequest, tmp_path: Path) -> GradePrairieLearn:
+    _, where = request.param
+    if where == "docker":
+        request.getfixturevalue("pl_image")
+    return make_grade_prairielearn(where, tmp_path)
+
+
+@pytest.fixture
+def grade_prairielearn_locally(tmp_path: Path) -> GradePrairieLearn:
+    """For what doesn't depend on the container."""
+    return make_grade_prairielearn("local", tmp_path)
 
 
 @pytest.fixture

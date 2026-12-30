@@ -26,7 +26,7 @@ include = ["crossgrade"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["docker: runs in the built Gradescope image or PrairieLearn's image (needs Docker)"]
+markers = ["docker: runs in one of our images or PrairieLearn's own (needs Docker)"]
 # Run the container tests with `pytest -m docker`, or everything with `pytest -m ""`.
 addopts = "-m 'not docker'"
 

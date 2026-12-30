@@ -34,6 +34,7 @@ class denominate:
         return replace(
             model,
             total_score_in_points=model.total_score * self._max_points,
+            max_points=self._max_points,
             tests=tuple(
                 replace(
                     test,

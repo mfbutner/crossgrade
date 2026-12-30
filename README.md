@@ -1,6 +1,6 @@
 # Crossgrade
 
-Crossgrade runs an instructor's `unittest` suite against a student's submission and reports the result to Gradescope. PrairieLearn support is planned.
+Crossgrade runs an instructor's `unittest` suite against a student's submission and reports the result to Gradescope or PrairieLearn. The same tests can run on both.
 
 **Only some suites are safe to use with a real class.** A suite is safe if it runs student code only through `run_student_program` and `compile_student_program`. Those run it as a user who can't reach the tests, the results or Crossgrade. If a test imports student code or starts it any other way, that code runs as root. It can then read the tests and change its own grade. Read the [known limits](#known-limits) too.
 
@@ -8,8 +8,8 @@ Crossgrade runs an instructor's `unittest` suite against a student's submission 
 
 Copy one of these complete courses to start:
 
-- [examples/gradescope_c](examples/gradescope_c) compiles and runs a C program. It is safe to use with a real class.
-- [examples/gradescope](examples/gradescope) imports a student's Python module, so it isn't.
+- [examples/both_platforms_c](examples/both_platforms_c) is a PrairieLearn question that compiles and runs a C program, and the same assignment on Gradescope. It is safe to use with a real class.
+- [examples/gradescope](examples/gradescope) is only for Gradescope. It imports a student's Python module, so it isn't.
 
 ```
 platforms/
@@ -17,6 +17,8 @@ platforms/
   common/tests/test_*.py         tests for every platform
   gradescope/projections.py      what the assignment is out of
   gradescope/tests/test_*.py     tests that can only run on Gradescope (optional)
+  prairielearn/projections.py    how PrairieLearn shows the result (optional)
+  prairielearn/tests/test_*.py   tests that can only run on PrairieLearn (optional)
 ```
 
 ```python
@@ -33,13 +35,13 @@ class TestSort(CrossgradeTestCase):
 
 A weight is a fraction of the grade, not a number of points. Tests without one split what is left equally, so `test_long` is worth 0.8. If the weights can't add up to 1.0, the run stops before any test.
 
-`projections.py` states the maximum points. It must match the points set on the Gradescope assignment, because Crossgrade can't check that.
+`gradescope/projections.py` states the maximum points. It must match the points set on the Gradescope assignment, because Crossgrade can't check that.
 
 ```python
 PROJECTIONS = gradescope_standard(max_points=100)
 ```
 
-Read the submission through `self.student_dir`, which is a fresh copy made for each run. Never use a literal `/autograder/...` path. Submitted files aren't executable, because Gradescope doesn't keep that permission, so run a script with `bash run.sh`.
+Read the submission through `self.student_dir`, which is a fresh copy made for each run. Never use a literal `/autograder/...` or `/grade/...` path. Submitted files aren't executable, because the platforms don't keep that permission, so run a script with `bash run.sh`.
 
 ## Run a student program
 
@@ -93,20 +95,20 @@ Some advice:
 
 A failed test shows its message, then each student program the test ran: the command, added variables, stdin, stdout, stderr and how it ended. Student programs its class ran in `setUpClass` come first. Each text past 10,000 characters is shortened, and so is a test's whole output, or the message above the tests, past 20,000.
 
-`hide_details=True` leaves only how the student program ended. Your test still gets the full result. If the test fails, a hidden entry worth 0 points comes right after it on Gradescope, with the details and the traceback. Only you can see it. Gradescope then shows the student "-" as their autograder score until you publish grades, so a message above the tests tells them the score, unless you hid a test yourself. The option doesn't change your own assertion messages, and `assertEqual(result.stdout, expected)` shows both values.
+`hide_details=True` leaves only how the student program ended. Your test still gets the full result. On PrairieLearn, you see the rest on the manual grading page. On Gradescope, if the test fails, a hidden entry worth 0 points comes right after it, with the details and the traceback. Only you can see it. Gradescope then shows the student "-" as their autograder score until you publish grades, so a message above the tests tells them the score, unless you hid a test yourself. The option doesn't change your own assertion messages, and `assertEqual(result.stdout, expected)` shows both values.
 
 ### Known limits
 
 - Student code that a test imports or starts some other way runs as root.
-- Student programs can read private files you put outside `/crossgrade` and `/autograder`. Keep them with the tests.
+- Student programs can read private files you put outside `/crossgrade`, `/autograder` and `/grade`. Keep them with the tests.
 - Student programs can read anything a test copies into `student_dir`, such as a hidden `main.cpp`.
-- Student programs can use the network, so one could send its input elsewhere.
+- Student programs can use the network on Gradescope, so one could send its input elsewhere. On PrairieLearn they can't, unless the question sets `enableNetworking`.
 - Files left in `student_dir`, `/tmp` or the `student` user's home directory stay there for later tests.
 - Links that lead out of the submission aren't allowed, so a student program can't create a Python virtual environment.
 - Use `setUpClass`, not `setUpModule`, to run a student program that several tests check. One that runs while a file is imported isn't listed under any test, one that `setUpModule` runs is listed only under failed tests in the file's first class, and one that `tearDownModule` runs is listed under the next file's.
 - If you forget `hide_details=True`, that test's input is revealed.
 - In a pipe, the exit code is the last command's. If `./main` crashes in `./main | sort`, the exit code is 0 and only stderr shows the crash. `hide_details=True` hides that from the student.
-- Only time and output are limited. Memory, processes and disk space aren't.
+- Crossgrade limits only time and output, not memory, processes or disk space.
 
 ## What a failure does
 
@@ -120,6 +122,8 @@ A failed test shows its message, then each student program the test ran: the com
 | Anything else, such as a bug in the test | The run stops. The student is told it isn't their fault. |
 
 A run that stops shows a 0 on Gradescope with a message saying it isn't a grade. A hidden test entry gives you the full traceback and the student programs that led up to the problem, with nothing hidden. The autograder output has them too.
+
+On PrairieLearn it shows "Not graded" and doesn't use up an attempt, even if the submission caused it. To make a compile error cost an attempt, compile inside a test instead of in `setUpClass`. The manual grading page and the grading job's output have the full traceback.
 
 Three cases need care:
 
@@ -140,12 +144,22 @@ CROSSGRADE_GRADESCOPE_ROOT=fixtures/passing python -m crossgrade
 
 The variable names a directory with the submission in `submission/`. Crossgrade writes `results/results.json` next to it and leaves `submission/` alone. An editor's test button and `python -m unittest` don't work.
 
-A local run uses your own `PATH`, so your compilers are found. It doesn't isolate anything. Student programs run as you, and only the container run below tests the protection.
+For PrairieLearn, run it from the question's `tests` directory. The submission is in `student/`:
+
+```bash
+CROSSGRADE_PRAIRIELEARN_ROOT=../fixtures/passing python -m crossgrade
+```
+
+If your tests read the question's data, add a `data/data.json` to the fixture. Keep fixtures out of `tests`, because PrairieLearn copies that whole directory for every submission.
+
+A local run uses your own `PATH`, so your compilers are found. It doesn't isolate anything. Student programs run as you, and only a container run tests the protection.
 
 | Variable | Meaning |
 |---|---|
 | `CROSSGRADE_GRADESCOPE_ROOT` | Used in place of `/autograder`. Also selects Gradescope. |
-| `CROSSGRADE_PLATFORM` | The platform, `gradescope`. Only needed without a root. |
+| `CROSSGRADE_PRAIRIELEARN_ROOT` | Used in place of `/grade`. Also selects PrairieLearn. |
+| `CROSSGRADE_SERVER_FILES_COURSE` | Your course's `serverFilesCourse`, for a PrairieLearn fixture that doesn't have its own. |
+| `CROSSGRADE_PLATFORM` | The platform, `gradescope` or `prairielearn`. Only needed without a root. |
 | `CROSSGRADE_TESTS_DIR` | The directory containing `platforms/`. Defaults to the current directory. |
 
 ## Build a Gradescope image
@@ -162,15 +176,110 @@ docker run --rm \
   ghcr.io/you/your-autograder:v1 /autograder/run_autograder
 ```
 
-Always build from `crossgrade-gradescope`. A run stops without grading if it isn't root or the `student` user is missing.
+Always build from `crossgrade-gradescope`, or `crossgrade-prairielearn` for PrairieLearn. A run stops without grading if it isn't root or the `student` user is missing.
 
-Install Python packages your tests need with `uv pip install --python /opt/crossgrade/bin/python <package>` in your Dockerfile. Student programs can use them too. Push the image to a registry as a public image, then enter its name in the assignment's manual Docker configuration. The image contains your tests, so anyone who finds it can read them.
+Install Python packages your tests need with `uv pip install --python /opt/crossgrade/bin/python <package>` in your Dockerfile. Student programs can use them too. Push the image to a registry, then enter its name in the assignment's manual Docker configuration.
+
+The image contains your tests, so anyone who can pull it can read them. To keep it private, use a private Docker Hub repository and [give Gradescope's `gradescopeecs` account access](https://gradescope-autograders.readthedocs.io/en/latest/manual_docker/). Gradescope documents this only for Docker Hub. We have tested only public images.
 
 To update an autograder, push the new image under the same tag. In our one check, in December 2026, the next submission used the new image without any change to the assignment's settings.
 
-## Show results in PrairieLearn
+## Set up PrairieLearn
 
-[flexible-autograder-results](prairielearn/flexible-autograder-results) is a PrairieLearn element that displays results from any grader that writes its format. Crossgrade doesn't write it yet.
+One public image serves every question in a course. It has your compilers and never your tests, because PrairieLearn adds each question's own.
+
+```bash
+# In this repo
+docker build --platform linux/amd64 -t crossgrade-prairielearn -f docker/prairielearn/Dockerfile .
+
+# In examples/both_platforms_c, or a course laid out like it
+docker build --platform linux/amd64 --provenance=false -t ghcr.io/you/your-grader:v1 \
+  -f prairielearn.Dockerfile .
+```
+
+Then, in your PrairieLearn course:
+
+1. Copy [flexible-autograder-results](prairielearn/flexible-autograder-results) to `elements/`. It shows the results. PrairieLearn's own `pl-external-grader-results` can't.
+2. Put `platforms/` in the question's `tests` directory.
+3. Add `<flexible-autograder-results></flexible-autograder-results>` to the submission panel in `question.html`.
+4. Name the image in `info.json`:
+
+```json
+"gradingMethod": "External",
+"externalGradingOptions": {"image": "ghcr.io/you/your-grader:v1", "timeout": 120}
+```
+
+**Set `timeout` above the worst case.** It is PrairieLearn's limit for the whole job, 30 seconds by default and 600 at most. If it runs out, the student loses the result of every test. Crossgrade's own limits are for each student program, 10 seconds or 60 to compile, and three programs that never stop would use up the default. Lower them with `self.run_student_program("./main", timeout=2)`.
+
+To show points as well as a percentage, add `platforms/prairielearn/projections.py`. This never changes the grade.
+
+```python
+from crossgrade import prairielearn_standard
+
+PROJECTIONS = prairielearn_standard(max_points=20)
+```
+
+A results file that is too large for PrairieLearn is compressed. If that isn't enough, the largest outputs are left out, with a note. Scores never are.
+
+### Read the question's data
+
+```python
+from crossgrade import PrairieLearnTestCase
+
+class TestSum(PrairieLearnTestCase):
+    def test_sum(self):
+        result = self.run_student_program(["./main", str(self.data.params["n"])])
+        self.assertEqual(result.stdout.strip(), str(self.data.correct_answers["total"]))
+```
+
+`self.data` has `params`, `correct_answers`, `submitted_answers`, and `raw` for everything else PrairieLearn sent. `self.server_files_course_dir` is the path of the course's shared files. These tests go in `platforms/prairielearn/tests`, because they can't run anywhere else.
+
+### Share code between questions
+
+Tests and `projections.py` can import from `serverFilesCourse`. With a shared `serverFilesCourse/ours/projections.py`, a question's own `projections.py` is one line:
+
+```python
+from ours.projections import PROJECTIONS
+```
+
+List what the question uses in `info.json`, because PrairieLearn copies nothing else:
+
+```json
+"externalGradingOptions": {"serverFilesCourse": ["ours/"]}
+```
+
+A local run sees the whole directory, so it can't tell you that something is missing from that list.
+
+### Use one assignment on both platforms
+
+Keep everything in the PrairieLearn question, as [examples/both_platforms_c](examples/both_platforms_c) does, and build the Gradescope image from the root of the course:
+
+```dockerfile
+FROM crossgrade-gradescope
+COPY questions/total/tests/platforms /crossgrade/course/platforms
+COPY serverFilesCourse/ours /crossgrade/course/ours
+```
+
+The last line is only for shared code. After changing a test, rebuild and push the Gradescope image. PrairieLearn needs only a course sync.
+
+### Try it in a local PrairieLearn
+
+Follow [PrairieLearn's instructions](https://docs.prairielearn.com/installing/) for external grading, with the jobs directory at `~/pl_external_jobs`:
+
+```bash
+mkdir -p ~/pl_external_jobs
+docker run -it --rm -p 3000:3000 \
+  -v /path/to/your/course:/course \
+  -v ~/pl_external_jobs:/jobs -e HOST_JOBS_DIR="$HOME/pl_external_jobs" \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  prairielearn/prairielearn
+```
+
+On Windows, run this in WSL. The jobs directory must not be under `/mnt/c`, because Crossgrade can't hide the tests from student programs there. It stops the run and says so. The course itself can be.
+
+A job's directory can be opened only with `sudo` afterward, because Crossgrade locks it.
+
+PrairieLearn tries to pull the image first, and uses the one on your computer if it can't.
 
 ## Work on Crossgrade
 
@@ -178,7 +287,7 @@ To update an autograder, push the new image under the same tag. In our one check
 scripts/check                    # everything below, at the same time
 
 uv run pytest                    # local tests
-uv run pytest -m docker -n 6     # the same tests in the image, and the results element's
+uv run pytest -m docker -n 6     # the same tests in the images, and the results element's
 uv run pyright
 ```
 

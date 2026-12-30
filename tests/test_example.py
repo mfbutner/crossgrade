@@ -8,23 +8,33 @@ from pathlib import Path
 
 import pytest
 
-from conftest import IMAGE, REPO, docker_run, run_local
+from conftest import IMAGE, PL_IMAGE, REPO, docker_run, run_local
 
 EXAMPLES = REPO / "examples"
+GRADESCOPE_ONLY = EXAMPLES / "gradescope"
+BOTH = EXAMPLES / "both_platforms_c"
+QUESTION = BOTH / "questions" / "total"
+
+# The percentage, the tests' results, and what the student is told about the whole run.
 EXPECTED = {
-    ("gradescope", "passing"): (100, {"passed"}, ""),
-    ("gradescope", "partly_failing"): (60, {"passed", "failed"}, ""),
-    ("gradescope", "ungradable"): (0, {"failed"}, "stats.py is not valid Python"),
-    ("gradescope_c", "passing"): (100, {"passed"}, ""),
-    ("gradescope_c", "hostile"): (75, {"passed", "failed"}, ""),
-    ("gradescope_c", "wrong_sum"): (0, {"failed"}, ""),
-    ("gradescope_c", "does_not_compile"): (0, {"failed"}, "undeclared"),
+    (GRADESCOPE_ONLY, "passing"): (100, {"passed"}, ""),
+    (GRADESCOPE_ONLY, "partly_failing"): (60, {"passed", "failed"}, ""),
+    (GRADESCOPE_ONLY, "ungradable"): (0, {"failed"}, "stats.py is not valid Python"),
+    (QUESTION, "passing"): (100, {"passed"}, ""),
+    (QUESTION, "hostile"): (75, {"passed", "failed"}, ""),
+    (QUESTION, "wrong_sum"): (0, {"failed"}, ""),
+    (QUESTION, "does_not_compile"): (0, {"failed"}, "undeclared"),
 }
+ON_BOTH = [fixture for example, fixture in EXPECTED if example == QUESTION]
 
 
-def check(results_path: Path, course: str, fixture: str) -> None:
+def course_of(example: Path) -> Path:
+    return example / "tests" if example == QUESTION else example
+
+
+def check(results_path: Path, example: Path, fixture: str) -> None:
     results = json.loads(results_path.read_text())
-    score, statuses, output = EXPECTED[course, fixture]
+    score, statuses, output = EXPECTED[example, fixture]
     assert results["score"] == score
     assert {test["status"] for test in results["tests"]} == statuses
     assert output in results["output"]
@@ -36,34 +46,84 @@ def check(results_path: Path, course: str, fixture: str) -> None:
         assert "stdout:\n999" in hidden["output"]
 
 
-@pytest.mark.parametrize(("course", "fixture"), EXPECTED)
-def test_the_example_locally(tmp_path: Path, course: str, fixture: str) -> None:
+def check_prairielearn(results_path: Path, fixture: str) -> None:
+    results = json.loads(results_path.read_text())
+    score, statuses, message = EXPECTED[QUESTION, fixture]
+    if fixture == "does_not_compile":
+        assert (results["gradable"], results["at_fault"]) == (False, "submission")
+        assert message in results["message"]
+        return
+    assert results["score"] == score / 100
+    assert {test["status"] for test in results["tests"]} == statuses
+    if fixture == "wrong_sum":
+        (run,) = results["tests"][0]["program_runs"]
+        assert run["stdout"] == {"value": "999\n", "hidden": True}
+
+
+@pytest.mark.parametrize(("example", "fixture"), EXPECTED)
+def test_the_example_locally(tmp_path: Path, example: Path, fixture: str) -> None:
     root = tmp_path / fixture
-    shutil.copytree(EXAMPLES / course / "fixtures" / fixture, root)
-    run_local(EXAMPLES / course, root)
-    check(root / "results" / "results.json", course, fixture)
+    shutil.copytree(example / "fixtures" / fixture, root)
+    run_local(course_of(example), root)
+    check(root / "results" / "results.json", example, fixture)
+
+
+@pytest.mark.parametrize("fixture", ON_BOTH)
+def test_the_question_locally(tmp_path: Path, fixture: str) -> None:
+    root = tmp_path / fixture
+    shutil.copytree(QUESTION / "fixtures" / fixture, root)
+    run_local(QUESTION / "tests", root, platform="prairielearn")
+    check_prairielearn(root / "results" / "results.json", fixture)
+
+
+def build_example(name: str, dockerfile: Path) -> str:
+    """Build it from the base images under test, not from ones this computer already had."""
+    tag = f"{name}:test"
+    content = dockerfile.read_text()
+    for base, tested in (("crossgrade-gradescope", IMAGE), ("crossgrade-prairielearn", PL_IMAGE)):
+        content = content.replace(f"FROM {base}\n", f"FROM {tested}\n")
+    assert ":test\n" in content
+    subprocess.run(["docker", "build", "-q", "-t", tag, "-f", "-", "."],
+                   input=content, text=True, cwd=dockerfile.parent, check=True)
+    return tag
 
 
 @pytest.mark.docker
-@pytest.mark.parametrize("course", sorted({course for course, _ in EXPECTED}))
-def test_the_example_image(tmp_path: Path, image: str, course: str) -> None:
-    example_image = f"crossgrade-{course.replace('_', '-')}-example:test"
-    dockerfile = (EXAMPLES / course / "Dockerfile").read_text().replace(
-        "FROM crossgrade-gradescope\n", f"FROM {IMAGE}\n")
-    subprocess.run(["docker", "build", "-q", "-t", example_image, "-f", "-", "."],
-                   input=dockerfile, text=True, cwd=EXAMPLES / course, check=True)
-    for fixture in [fixture for name, fixture in EXPECTED if name == course]:
+@pytest.mark.parametrize(("example", "dockerfile"), [
+    (GRADESCOPE_ONLY, GRADESCOPE_ONLY / "Dockerfile"), (QUESTION, BOTH / "gradescope.Dockerfile"),
+])
+def test_the_example_image(
+    tmp_path: Path, image: str, example: Path, dockerfile: Path,
+) -> None:
+    example_image = build_example(f"crossgrade-example-{example.name}-gradescope", dockerfile)
+    for fixture in [fixture for each, fixture in EXPECTED if each == example]:
         results = tmp_path / fixture
         results.mkdir()
-        submission = EXAMPLES / course / "fixtures" / fixture / "submission"
         docker_run(
-            "-v", f"{submission}:/autograder/submission",
+            "-v", f"{example / 'fixtures' / fixture / 'submission'}:/autograder/submission",
             "-v", f"{results}:/autograder/results",
             example_image, "/autograder/run_autograder",
         ).check_returncode()
-        check(results / "results.json", course, fixture)
+        check(results / "results.json", example, fixture)
         if fixture == "hostile":
             text = (results / "results.json").read_text()
+            assert text.count("results.json: Permission denied") == 1
+            assert "TestTotal" not in text
+
+
+@pytest.mark.docker
+def test_the_question_image(tmp_path: Path, pl_image: str) -> None:
+    grader = build_example(
+        "crossgrade-example-total-prairielearn", BOTH / "prairielearn.Dockerfile")
+    for fixture in ON_BOTH:
+        root = tmp_path / fixture
+        (root / "results").mkdir(parents=True)
+        shutil.copytree(QUESTION / "tests", root / "tests")
+        shutil.copytree(QUESTION / "fixtures" / fixture / "student", root / "student")
+        docker_run("--network", "none", "-v", f"{root}:/grade", grader).check_returncode()
+        check_prairielearn(root / "results" / "results.json", fixture)
+        if fixture == "hostile":
+            text = (root / "results" / "results.json").read_text()
             assert text.count("results.json: Permission denied") == 1
             assert "TestTotal" not in text
 

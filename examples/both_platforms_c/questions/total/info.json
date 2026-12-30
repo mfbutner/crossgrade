@@ -1,0 +1,14 @@
+{
+  "uuid": "3b37f882-a9bd-4831-89bb-22b2186141ab",
+  "title": "Sum of integers",
+  "topic": "Gallery",
+  "tags": [],
+  "type": "v3",
+  "singleVariant": true,
+  "showCorrectAnswer": false,
+  "gradingMethod": "External",
+  "externalGradingOptions": {
+    "image": "crossgrade-both-platforms-c-prairielearn",
+    "timeout": 120
+  }
+}

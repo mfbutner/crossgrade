@@ -1,0 +1,187 @@
+"""PrairieLearn's models, chains and emitter."""
+
+import math
+import shlex
+from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import override
+
+from crossgrade.emit import Emitter
+from crossgrade.errors import CrossgradeError, is_number
+from crossgrade.messages import (
+    MAX_TEXT,
+    failure_message,
+    instructor_report,
+    shorten,
+    submission_problem,
+)
+from crossgrade.projection.common import denominate, sum_weighted
+from crossgrade.projection.models import PointsModel, TestResultWithPoints
+from crossgrade.projection.projection_set import ProjectionSet
+from crossgrade.projection.transform import start
+from crossgrade.result import Fault, ProgramRun, Status, UngradableReason
+from crossgrade.targets.prairielearn_results import (
+    Hidden,
+    PLProgramRun,
+    PLResults,
+    PLTest,
+    to_bytes,
+)
+
+_ROUNDING_ERROR = 1e-9
+
+
+@dataclass(frozen=True, kw_only=True)
+class PrairieLearnModel(PointsModel):
+    """The points are only for display, and can be left as `None`."""
+
+
+def prairielearn_standard(
+    *, max_points: float | None = None,
+) -> ProjectionSet[PrairieLearnModel]:
+    """The usual PrairieLearn chains.
+
+    `max_points` shows students points as well as a percentage. It never changes the grade.
+    """
+    normal = start(PrairieLearnModel) | sum_weighted()
+    return ProjectionSet(
+        normal=normal if max_points is None else normal | denominate(max_points),
+        ungradable=start(PrairieLearnModel),
+    )
+
+
+class PrairieLearnEmitter(Emitter[PrairieLearnModel, PLResults]):
+    @override
+    def reshape(self, model: PrairieLearnModel) -> PLResults:
+        reason = model.ungradable_reason
+        tests = tuple(_tests_and_groups(model.tests, graded=reason is None))
+        if reason is not None:
+            return PLResults(
+                gradable=False,
+                at_fault=_at_fault(reason.fault),
+                message=shorten(_student_message(reason), MAX_TEXT),
+                traceback=shorten(instructor_report(reason, len(model.tests)), MAX_TEXT),
+                tests=tests,
+            )
+        return PLResults(
+            score=_score(model.total_score),
+            points=model.total_score_in_points,
+            max_points=model.max_points,
+            tests=tests,
+        )
+
+    @override
+    def serialize(self, results: PLResults) -> bytes:
+        return to_bytes(results)
+
+
+def _score(total: float | None) -> float:
+    """PrairieLearn refuses a score that is even slightly over 1."""
+    if total is None:
+        raise CrossgradeError(
+            "The projection chain never set total_score. The usual chain includes "
+            "sum_weighted()."
+        )
+    if not (is_number(total) and -_ROUNDING_ERROR <= total <= 1 + _ROUNDING_ERROR):
+        raise CrossgradeError(
+            f"The projection chain set total_score to {total!r}. PrairieLearn needs a "
+            "fraction from 0.0 to 1.0."
+        )
+    # Some assessments give credit only for exactly 1.
+    if math.isclose(total, 1, abs_tol=_ROUNDING_ERROR):
+        return 1.0
+    return max(total, 0.0)
+
+
+def _at_fault(fault: Fault) -> str:
+    return "grader" if fault is Fault.HARNESS else str(fault)
+
+
+def _student_message(reason: UngradableReason) -> str:
+    """The element adds that nothing was graded, and who to contact."""
+    if reason.fault is Fault.SUBMISSION:
+        return submission_problem(reason)
+    return "The autograder stopped before it could grade your submission."
+
+
+def _tests_and_groups(
+    tests: Iterable[TestResultWithPoints], *, graded: bool,
+) -> Iterable[PLTest]:
+    """Group the tests of each class that ran a student program for all of them."""
+    together: dict[object, list[TestResultWithPoints]] = {}
+    for number, test in enumerate(tests):
+        key = (test.test_class, test.class_programs) if test.class_programs else number
+        together.setdefault(key, []).append(test)
+    for members in together.values():
+        if members[0].class_programs:
+            yield _group(members, graded=graded)
+        else:
+            yield _test(members[0], graded=graded)
+
+
+def _group(tests: list[TestResultWithPoints], *, graded: bool) -> PLTest:
+    failed = any(test.status is Status.FAILED for test in tests)
+    weight = math.fsum(test.weight for test in tests)
+    earned = math.fsum(test.weight * test.score for test in tests)
+    return PLTest(
+        name=tests[0].test_class.rpartition(".")[2],
+        status=Status.FAILED if failed else Status.PASSED,
+        score=earned / weight if graded and weight else None,
+        points=_sum(test.points for test in tests),
+        max_points=_sum(test.max_points for test in tests),
+        program_runs=(
+            tuple(_program_run(run, "") for run in tests[0].class_programs) if failed else None
+        ),
+        tests=tuple(_test(test, graded=graded) for test in tests),
+    )
+
+
+def _sum(points: Iterable[float | None]) -> float | None:
+    known = [each for each in points if each is not None]
+    return math.fsum(known) if known else None
+
+
+def _test(test: TestResultWithPoints, *, graded: bool) -> PLTest:
+    failure = test.failure
+    return PLTest(
+        name=test.name,
+        status=test.status,
+        score=test.score if graded else None,
+        points=test.points,
+        max_points=test.max_points,
+        message=shorten(failure_message(failure), MAX_TEXT) if failure is not None else None,
+        program_runs=(
+            tuple(_program_run(run, failure.message) for run in test.own_programs) or None
+            if failure is not None else None
+        ),
+    )
+
+
+def _program_run(run: ProgramRun, already_shown: str) -> PLProgramRun:
+    def text(value: str) -> str | Hidden:
+        return Hidden(value=value) if run.hide_details else value
+
+    def output(value: str) -> str | Hidden | None:
+        # The message of a failed compile is the compiler's output.
+        return None if run.is_compile and value and value in already_shown else text(value)
+
+    return PLProgramRun(
+        command=text(_command(run)),
+        stdin=text(run.stdin),
+        stdout=output(run.stdout),
+        stderr=output(run.stderr),
+        explanation=run.ending,
+    )
+
+
+def _command(run: ProgramRun) -> str:
+    """The command, as a student could paste it into a shell in their submission."""
+    command = run.command
+    if run.added_env:
+        # In front of a shell command, the variables would apply only to its first part.
+        command = (
+            f"export {run.added_env} && {command}" if run.shell else f"{run.added_env} {command}"
+        )
+    if run.directory is not None:
+        command = f"cd {shlex.quote(run.directory)} && {command}"
+    return command

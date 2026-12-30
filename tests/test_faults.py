@@ -5,6 +5,12 @@ import pytest
 from conftest import Grade
 
 
+@pytest.fixture
+def grade(grade_anywhere: Grade) -> Grade:
+    """These rules are the same on every platform."""
+    return grade_anywhere
+
+
 def test_a_student_exception_fails_only_that_test(grade: Grade) -> None:
     outcome = grade(
         """

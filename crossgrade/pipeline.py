@@ -5,7 +5,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from crossgrade.adapters.gradescope import GradescopeAdapter
+from crossgrade.adapters.base import Adapter
 from crossgrade.attribution import Attributor
 from crossgrade.collector import Collector
 from crossgrade.course import Course
@@ -14,7 +14,7 @@ from crossgrade.programs import ProgramRunner
 from crossgrade.projection.models import DataModel
 from crossgrade.projection.projection_set import ProjectionSet
 from crossgrade.result import RunResult
-from crossgrade.targets.gradescope import GradescopeEmitter
+from crossgrade.shipped import Shipped
 from crossgrade.testcase import attach
 from crossgrade.weighting import resolve_weights
 
@@ -22,11 +22,11 @@ from crossgrade.weighting import resolve_weights
 # SystemExit or KeyboardInterrupt and a run must always produce a result.
 
 
-def grade(adapter: GradescopeAdapter, tests_dir: Path, log: InstructorLog) -> bytes:
+def grade(adapter: Adapter, shipped: Shipped, tests_dir: Path, log: InstructorLog) -> bytes:
     """Grade the submission. Always returns results, even when the run is ungradable."""
     phase = "declaration"
     try:
-        course = Course(tests_dir, adapter.platform)
+        course = Course(tests_dir, shipped, adapter.shared_code)
         course.load_declaration()
         # Loaded before anything else can fail, so that its ungradable chain is
         # available to report the failure.
@@ -34,22 +34,24 @@ def grade(adapter: GradescopeAdapter, tests_dir: Path, log: InstructorLog) -> by
         projections = course.load_projections()
         run, attributor = _run(adapter, course, log)
         phase = "emit"
-        return GradescopeEmitter().emit(_project(projections, run, attributor, log))
+        return shipped.emitter.emit(_project(projections, run, attributor, log))
     except BaseException as exc:
-        reason = Attributor().reason(exc, phase=phase)
+        reason = Attributor(import_hint=adapter.import_hint).reason(exc, phase=phase)
         log.ungradable(reason)
         return adapter.emergency_results(reason)
 
 
 def _run(
-    adapter: GradescopeAdapter, course: Course, log: InstructorLog,
+    adapter: Adapter, course: Course, log: InstructorLog,
 ) -> tuple[RunResult, Attributor]:
-    attributor = Attributor()
+    attributor = Attributor(import_hint=adapter.import_hint)
     collector: Collector | None = None
     phase = "working copy"
     try:
         with adapter.working_copy() as isolation:
-            attributor = Attributor(isolation.student_dir)
+            attributor = Attributor(
+                isolation.student_dir, import_hint=adapter.import_hint,
+            )
             programs = ProgramRunner(isolation, log)
             # Exceptions are described in here, while the student's files exist.
             try:
@@ -59,6 +61,7 @@ def _run(
                         "run as you and can read anything you can."
                     )
                 attach(programs)
+                adapter.attach_platform_input()
                 phase = "import"
                 tests = course.load_tests()
                 phase = "weights"

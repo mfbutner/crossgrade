@@ -8,12 +8,12 @@ something from it.
 | Section | Built | Not built |
 |---|---|---|
 | §3 The course's `platforms/` package | Declaring platforms, `common/tests`, `<platform>/tests`, `projections.py` | A course's own data schemas, sections and platforms |
-| §3 `adapters/`, `targets/` | Gradescope | PrairieLearn, generic |
-| §3 The output pipeline | `start`, `sum_weighted`, `denominate`, `gradescope_ungradable`, `tell_withheld_total`, `add_hidden_details`, `ProjectionSet`, `Emitter`, the emergency writer | Every other transform, two-phase freezing, `PlatformInput`, reducing oversized output |
-| §3 Docker packaging, Local development workflow | The Gradescope image, local runs with `CROSSGRADE_GRADESCOPE_ROOT` | The PrairieLearn image, a CLI |
-| §4 State model | `@weight` on tests, `student_dir` | `self.cur_test`, `self.submission`, partial credit, `field()` and other decorators, sections, penalties, extra credit, display order, diffs, `Omit`, sealed models, `CrossgradePolicy`, `self.data` |
+| §3 `adapters/`, `targets/` | Gradescope, PrairieLearn | Generic |
+| §3 The output pipeline | `start`, `sum_weighted`, `denominate`, `gradescope_ungradable`, `tell_withheld_total`, `add_hidden_details`, `ProjectionSet`, `Emitter`, the emergency writer, PrairieLearn's size limit | Every other transform, two-phase freezing, `platform_input` on the data model |
+| §3 Docker packaging, Local development workflow | The Gradescope and PrairieLearn images, local runs with `CROSSGRADE_GRADESCOPE_ROOT` or `CROSSGRADE_PRAIRIELEARN_ROOT` | A CLI |
+| §4 State model | `@weight` on tests, `student_dir`, and on PrairieLearn `self.data` and `server_files_course_dir` | `self.cur_test`, `self.submission`, partial credit, `field()` and other decorators, sections, penalties, extra credit, display order, diffs, `Omit`, sealed models, `CrossgradePolicy`, `self.submission_history` |
 | §5 Reliability requirements | Fault attribution, ungradable runs, what the student is told | `diagnostics.py`, `subTest`, skipped tests, expected failures |
-| §6 item 1, the PrairieLearn results element | `flexible-autograder-results`, its examples and an example question | Crossgrade writing its format |
+| §6 item 1, the PrairieLearn results element | `flexible-autograder-results`, its examples and an example question, Crossgrade writing its format | Diffs from Crossgrade, `hide_details` accepting names |
 | §8 Security & isolation | `run_student_program`, `compile_student_program`, the `student` user, `hide_details` | Importing student code safely, limits on memory, processes, disk and network |
 
 ## 1. Purpose
@@ -206,6 +206,12 @@ lives in `common/`. Gradescope is the exception, because its `projections.py` is
 Guarding the first without forbidding the second keeps the check useful rather than strict for its
 own sake.
 
+**On PrairieLearn, course code can also import from `serverFilesCourse`**, as a question's
+`server.py` can. The harness adds it to the end of Python's import path, so that a shared file can't
+replace the question's own module, a standard library module or the harness. A question that wants a
+shared projection chain imports it in its own `projections.py`. A local run finds the directory in
+the fixture, or else through `CROSSGRADE_SERVER_FILES_COURSE`.
+
 **What each directory holds.** `common/` carries the data models, sections, projections and tests
 shared by every platform; `<platform>/` carries that platform's own, plus its emitter. There is no
 `common/emitter.py`. An emitter writes one platform's specific results.json shape, so a
@@ -218,8 +224,9 @@ for a given model, §3 `projection/transform.py`), and sections by name (§4 "Wh
 `ProjectionSet`.** A missing file or name is an error. The usual content is one line,
 `PROJECTIONS = gradescope_standard(max_points=100)`. A constant holding only the maximum points was
 rejected, because it would be replaced the moment a course wrote its own chain. An environment
-variable was rejected because it puts a grading setting in deployment configuration. What the other
-platforms require is §6 item 20.
+variable was rejected because it puts a grading setting in deployment configuration. On
+PrairieLearn the file is optional, because nothing in it affects the grade. Without it the harness
+uses `prairielearn_standard()`.
 
 **A test belongs in a platform directory only if it cannot run at all elsewhere**, not if it only
 *reports* differently. Feedback that varies by platform belongs in the projection stage, which
@@ -552,7 +559,7 @@ Every path each platform adapter uses sits under a single root:
 `/autograder/{submission,results,submission_metadata.json}` on one side,
 `/grade/{student,data,tests,serverFilesCourse,results}` on the other. So both take a `root`
 constructor parameter defaulting to that platform's fixed path, with a `from_env()` wrapper reading
-`CROSSGRADE_GRADESCOPE_ROOT` or `CROSSGRADE_PL_ROOT`, the same constructor-plus-`from_env()` shape
+`CROSSGRADE_GRADESCOPE_ROOT` or `CROSSGRADE_PRAIRIELEARN_ROOT`, the same constructor-plus-`from_env()` shape
 `GenericAdapter` already has. That is the whole mechanism behind local development (§3 "Local
 development workflow") and behind the harness's own tests, which construct adapters against a
 `tmp_path` directly. It does not reopen "Gradescope's and PrairieLearn's platforms are fixed" (§3
@@ -936,7 +943,7 @@ writer.
 
 **Emit owns the size budget, and the loop is internal.** PrairieLearn's 1MB limit (§2) is a hard
 guarantee this stage owes, and it meets it with the §6 item 4 ladder: encode, and if the result is
-too large, compress, then drop failing tests' output round-robin by bytes, then truncate within a
+too large, compress, then drop failing tests' output, largest first, then truncate within a
 single oversized test from the end, re-encoding after each rung and never re-projecting.
 
 **The reduction policy is platform-specific and settled.** PrairieLearn runs the ladder;
@@ -1212,17 +1219,11 @@ what the ungradable chain wants and nothing else does.
 - **`prairielearn.py`** holds `PrairieLearnModel`, a `DataModel`, since PL's `score` is a fraction
   and nothing denominates; `PLResults`, the emitter's `R`, which is our own results.json schema,
   free to carry anything `PrairieLearnModel` holds and consumed later by our custom
-  pl-question-element; `prairielearn_standard()`; and two emitters. The plain one writes JSON and
-  nothing else. **`PLCodingAssignmentEmitter` is the one that runs the §6 item 4 reduction ladder,
-  and a course opts into it explicitly.** The ladder is not a platform-level service. Its baseline
-  is *failing tests carry their full diff*, rung 2 drops those diffs whole, and rung 3 trims the
-  last one remaining, so every rung is a lossy decision about an artifact only a coding assignment
-  produces. PrairieLearn's external grader is not a coding-assignment service, and the same question
-  types can grade work whose output has no diffs in it at all. Truncating an unfamiliar structured
-  payload *from the end* is a judgement the harness has no basis for making on a course's behalf.
-  Running the ladder unconditionally cost nothing in bytes, since §6 item 4 measures it as a
-  backstop that rarely fires rather than a routine path. What it cost was the harness silently
-  discarding data it did not understand. Its chain is the Gradescope one **minus `denominate()`**,
+  pl-question-element; `prairielearn_standard()`; and the emitter, which writes JSON and
+  nothing else. **It always keeps the file within PrairieLearn's limit**, with the ladder in §6 item
+  4. An earlier design made the ladder a separate `PLCodingAssignmentEmitter` that a course opted
+  into, because dropping output is lossy. The alternative turned out worse: a student whose file is
+  too large gets no grade at all. Its chain is the Gradescope one **minus `denominate()`**,
   because `total_score` is already the fraction PL's `score` requires (§2), so the weighting model
   produces PL's native unit directly (§4 "What a test is worth"). It also owns the discovery-time
   rejection of `@extra_credit` on this platform. PL clamps `score` to the range 0.0 to 1.0 and has
@@ -1306,7 +1307,7 @@ all is a hard failure; see §5.
 **Resolution precedence**, highest first:
 
 1. `CROSSGRADE_PLATFORM`, stated explicitly, wins over everything.
-2. A root-override env var, `CROSSGRADE_GRADESCOPE_ROOT` or `CROSSGRADE_PL_ROOT` (§3 `adapters/`).
+2. A root-override env var, `CROSSGRADE_GRADESCOPE_ROOT` or `CROSSGRADE_PRAIRIELEARN_ROOT` (§3 `adapters/`).
    Setting one both selects that platform and re-roots it, so local development needs one variable
    for platform and location. Available only for the shipped platforms, since it is the adapter that
    a root re-roots. (`CROSSGRADE_TESTS_DIR` is separate and never participates in platform
@@ -1454,13 +1455,15 @@ against a deployment shape the project doesn't have.
 **Gradescope's image is its own, not shared with PrairieLearn.** It builds on
 `gradescope/autograder-base:ubuntu-22.04`, which Gradescope's docs require, with updated packages
 and a separate Python 3.14. A single image for both platforms was the earlier plan, and it would
-have forced Gradescope's base onto PrairieLearn. PrairieLearn's base is not chosen yet. Nothing in
-the harness depends on the base image.
+have forced Gradescope's base onto PrairieLearn. PrairieLearn's builds on
+`ubuntu:24.04`, because Ubuntu 22.04 loses standard support in 2027, and has no compilers. A course
+adds what it needs in its own image. That image is public and serves every question, so it never has
+tests in it. Nothing in the harness depends on the base image.
 
 **The Gradescope entrypoint calls Python 3.14 by its full path.** Gradescope's own scripts need
 `python3` to stay 3.10 (§2). The `python` in the example below stands for that path.
 
-There are two thin entrypoints, `run_gradescope` and `run_autograder`, both invoking
+There are two thin entrypoints, both named `run_autograder`, one in each image, invoking
 `python -m crossgrade`. They differ only in which platform gets selected and which test-discovery
 directory is passed (§3 `__main__.py`; PrairieLearn's suite lives at `/grade/tests`, Gradescope's
 wherever the image placed it). A deployment targeting neither platform writes its own thin
@@ -1520,7 +1523,7 @@ The harness ships three platform names as string constants, `GRADESCOPE`, `PRAIR
 | Platform | Adapter | Shipped `ProjectionSet` + emitter (a default) | Default submission model |
 |---|---|---|---|
 | `gradescope` | `adapters/gradescope.py` (fixed paths, §2) | `targets/gradescope.py`: `gradescope_standard(max_points=...)`, JSON | `GradescopeSubmissionData` |
-| `prairielearn` | `adapters/prairielearn.py` (fixed paths, §2) | `targets/prairielearn.py`: `prairielearn_standard()`, JSON; the §6 item 4 ladder is the separate opt-in `PLCodingAssignmentEmitter` | `RequiredSubmissionFields` |
+| `prairielearn` | `adapters/prairielearn.py` (fixed paths, §2) | `targets/prairielearn.py`: `prairielearn_standard()`, JSON within the size limit (§6 item 4) | `RequiredSubmissionFields` |
 | `generic` | `adapters/generic.py` (`GenericAdapter`, configured) | `targets/generic.py`: direct reflection, JSON | `RequiredSubmissionFields`, `message` only; a course defines its own |
 
 **A course may declare platforms beyond these three**, in `platforms/__init__.py`, and nothing in
@@ -3777,8 +3780,8 @@ crash is not.
     and a question in a real course that can show each example. Diffs are included, using handmade
     examples and the look of `exploring_ideas/diff-demos/diffview/`.
 
-    **Separate work in Crossgrade.** The PrairieLearn adapter, chain and emitter. An optional
-    `max_points` for PrairieLearn, for display only. `hide_details` accepting names, such as
+    **Separate work in Crossgrade.** Built: the PrairieLearn adapter, chain and emitter, and an
+    optional `max_points` for PrairieLearn, for display only. Not built: `hide_details` accepting names, such as
     `{"stdin"}`, where hiding the expected output also hides the diff; this changes ADR 0018
     (students see how their program was run). For a passed test, sending only its name, points,
     description and message.
@@ -3846,10 +3849,11 @@ crash is not.
 
     **The degradation ladder.** Baseline: failing tests carry their full diff, passing tests carry
     name, earned and maximum fractions, and status (§4 "Diffing student output"). If that does not
-    fit: **(1)** compress; **(2)** round-robin **by bytes**, dropping whole failing tests' output
-    until the rest fits, so a test that loses its output degrades into the shape a passing test
-    already has; **(3)** only if a single test alone still exceeds the budget, truncate within it
-    *from the end*, preserving the prefix.
+    fit: **(1)** compress; **(2)** drop the whole output of the failing test, or the runs a test
+    group shares, with the largest output, and repeat until the rest fits, so a test that loses its
+    output degrades into the shape a passing test already has, plus a note; **(3)** only if a single
+    test alone still exceeds the budget, truncate within it *from the end*, at the end of a program
+    run, preserving the prefix.
 
     Two things the ladder pointedly does **not** do. It never drops interior unchanged context,
     which was the obvious first cut and is the wrong one. On a real Battleship transcript, cutting
@@ -3864,9 +3868,8 @@ crash is not.
     to calibrate against; both are cheap to change later, unlike the structure above.
 
     **Two parts of this item have since been pulled out of it, and one premise it does not state has
-    been identified.** The ladder is no longer something PrairieLearn does. It is
-    `PLCodingAssignmentEmitter`, which a course opts into, because every rung is a lossy decision
-    about diffs and PrairieLearn grades plenty of work that has none (§3 `targets/`). The
+    been identified.** The ladder was briefly something a course opted into. It now always runs on
+    PrairieLearn, because losing some output is better than losing the grade. The
     compression and size-limit mechanisms are being generalized to every platform and made
     switchable, as item 18. And the unstated premise: **all of this assumes the custom element of
     item 1.** Shipping structure rather than markup assumes a renderer that understands the
@@ -4112,9 +4115,9 @@ crash is not.
     an emitter, and the `TestCase`-facing mixins; `platforms/gradescope/` is where a course puts its
     own. **Partly settled:** a Gradescope course must define `PROJECTIONS` in its `projections.py`,
     usually by calling the shipped `gradescope_standard()` (§3 "The course's `platforms/` package").
-    Still open is whether the other platforms require the same or let a course inherit a default by
-    writing nothing, and how a course overrides the shipped emitter. Related to item 11's naming
-    question, since "adopt the bundle" versus "write your own" is the same fork seen from the other
+    A PrairieLearn course may leave the file out and gets `prairielearn_standard()`, because nothing
+    in it affects the grade. Still open is how a course overrides the shipped emitter. Related to
+    item 11's naming question, since "adopt the bundle" versus "write your own" is the same fork seen from the other
     side.
 
 21. **Detecting duplicate test-method names across platform directories.** §3's placement rule ("a
@@ -5515,8 +5518,9 @@ implemented wrong. In order, before any test runs:
 2. Import `platforms/__init__.py`, check the declaration, and load `PROJECTIONS` (§3 "The course's
    `platforms/` package").
 3. When deployed, check that the harness is root and the `student` user exists, then `chmod 700` the
-   platform root, `/crossgrade` and the `crossgrade` package. Any failure stops the run as an
-   instructor fault.
+   platform root, `/crossgrade` and the `crossgrade` package. Check as the student that none of them
+   can be reached, because `chmod` reports success and does nothing on some filesystems, such as a
+   Windows drive mounted in WSL. Any failure stops the run as an instructor fault.
 4. Remove and recreate the working-copy directory.
 5. Copy the submission in, without execute permission on files. Remove links that lead outside and
    named pipes. If there were any, stop the run as a submission fault.
