@@ -197,6 +197,8 @@ docker build --platform linux/amd64 --provenance=false -t ghcr.io/you/your-grade
   -f prairielearn.Dockerfile .
 ```
 
+To try the example as it is, use `-t crossgrade-both-platforms-c-prairielearn`, which is the name in its `info.json`.
+
 Then, in your PrairieLearn course:
 
 1. Copy [flexible-autograder-results](prairielearn/flexible-autograder-results) to `elements/`. It shows the results. PrairieLearn's own `pl-external-grader-results` can't.
@@ -219,7 +221,7 @@ from crossgrade import prairielearn_standard
 PROJECTIONS = prairielearn_standard(max_points=20)
 ```
 
-A results file that is too large for PrairieLearn is compressed. If that isn't enough, the largest outputs are left out, with a note. Scores never are.
+A results file that is too large for PrairieLearn is compressed. If that isn't enough, the largest outputs are left out, with a note. Scores never are. Shrinking the results can take about 10 seconds of the job's time.
 
 ### Read the question's data
 
@@ -260,7 +262,7 @@ COPY questions/total/tests/platforms /crossgrade/course/platforms
 COPY serverFilesCourse/ours /crossgrade/course/ours
 ```
 
-The last line is only for shared code. After changing a test, rebuild and push the Gradescope image. PrairieLearn needs only a course sync.
+The last line is only for shared code. If you have a `.dockerignore`, it must allow both directories, as the example's does. After changing a test, rebuild and push the Gradescope image. PrairieLearn needs only a course sync.
 
 ### Try it in a local PrairieLearn
 

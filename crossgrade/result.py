@@ -93,7 +93,8 @@ class TestCaseResult:
     status: Status
     failure: Failure | None = None
     class_programs: tuple[ProgramRun, ...] = ()
-    """The student programs this test's class ran in `setUpClass`."""
+    """The student programs run just before this test's class, almost always in its `setUpClass`.
+    One that `setUpModule` ran counts too, because unittest doesn't tell them apart."""
     own_programs: tuple[ProgramRun, ...] = ()
     """The student programs the test itself ran. In both, compiling is included only when
     it failed."""

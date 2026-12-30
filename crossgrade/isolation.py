@@ -117,7 +117,10 @@ def lock_down(private: Iterable[Path], *, if_still_reachable: str = "") -> Stude
         # On some filesystems, such as a Windows drive in WSL, chmod reports success and does
         # nothing. `test` exits with 1 only if it ran and none of these are allowed.
         path = str(directory)
-        if user.run("/usr/bin/test", "-r", path, "-o", "-w", path, "-o", "-x", path) != 1:
+        exit_code = user.run("/usr/bin/test", "-r", path, "-o", "-w", path, "-o", "-x", path)
+        if exit_code not in (0, 1):
+            raise CrossgradeError(f"Nothing could check that {path} is locked. {advice}")
+        if exit_code == 0:
             raise CrossgradeError(
                 f"Student programs can reach {directory} even after it was locked, so nothing "
                 f"was graded. {if_still_reachable}".rstrip()

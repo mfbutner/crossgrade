@@ -53,6 +53,7 @@ def prairielearn_standard(
 class PrairieLearnEmitter(Emitter[PrairieLearnModel, PLResults]):
     @override
     def reshape(self, model: PrairieLearnModel) -> PLResults:
+        _check_numbers(model)
         reason = model.ungradable_reason
         tests = tuple(_tests_and_groups(model.tests, graded=reason is None))
         if reason is not None:
@@ -73,6 +74,25 @@ class PrairieLearnEmitter(Emitter[PrairieLearnModel, PLResults]):
     @override
     def serialize(self, results: PLResults) -> bytes:
         return to_bytes(results)
+
+
+def _check_numbers(model: PrairieLearnModel) -> None:
+    """A course's own transform can set these to anything."""
+    numbers: list[tuple[str, object]] = [
+        ("total_score_in_points", model.total_score_in_points),
+        ("max_points", model.max_points),
+    ]
+    for test in model.tests:
+        numbers += [
+            (f"score on {test.name}", test.score), (f"weight on {test.name}", test.weight),
+            (f"points on {test.name}", test.points),
+            (f"max_points on {test.name}", test.max_points),
+        ]
+    for name, value in numbers:
+        if value is not None and not (is_number(value) and math.isfinite(value)):
+            raise CrossgradeError(
+                f"The projection chain set {name} to {value!r}, which isn't a finite number."
+            )
 
 
 def _score(total: float | None) -> float:

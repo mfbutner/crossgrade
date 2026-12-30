@@ -125,7 +125,7 @@ class ProgramRunner:
                 else str(result.cwd) if in_subdirectory else None
             ),
             added_env=_shorten(
-                " ".join(f"{name}={shlex.quote(value)}" 
+                " ".join(f"{name}={shlex.quote(value)}"
                          for name, value in (request.env or {}).items())
             ),
             stdin=_shorten(result.stdin),

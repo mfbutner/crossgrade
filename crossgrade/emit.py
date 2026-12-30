@@ -7,6 +7,16 @@ from dataclasses import asdict, dataclass
 from crossgrade.projection.models import DataModel
 
 
+def to_json(value: object, *, indent: int | None = None) -> bytes:
+    """Encode a results file, with "?" in place of text that isn't valid Unicode.
+
+    Student code can raise an error containing half of a surrogate pair. Escaping it would
+    give valid JSON that a platform's database can still refuse, losing the grade.
+    """
+    text = json.dumps(value, indent=indent, allow_nan=False, ensure_ascii=False)
+    return text.encode(errors="replace")
+
+
 @dataclass(frozen=True, kw_only=True)
 class EmitModel:
     """The exact shape written for a platform, in that platform's terms.
@@ -22,7 +32,7 @@ class Emitter[T: DataModel, R: EmitModel](abc.ABC):
         """Rename, drop and combine fields into the platform's shape."""
 
     def serialize(self, results: R) -> bytes:
-        return json.dumps(asdict(results), indent=2, allow_nan=False).encode()
+        return to_json(asdict(results), indent=2)
 
     def emit(self, model: T) -> bytes:
         return self.serialize(self.reshape(model))

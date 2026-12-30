@@ -1,6 +1,12 @@
 """What a PrairieLearn run reads and writes, and what the results element makes of it."""
 
+import base64
 import json
+import lzma
+import random
+import shutil
+import string
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -9,6 +15,11 @@ import pytest
 from conftest import (
     PL_DECLARATION, GradePrairieLearn, PrairieLearnOutcome, ResultsElement, docker_run,
     run_local, write_course, write_files,
+)
+from crossgrade.emit import to_json
+from crossgrade.targets import prairielearn_results
+from crossgrade.targets.prairielearn_results import (
+    PLProgramRun, PLResults, PLTest, to_bytes,
 )
 from test_results_element import text
 
@@ -74,6 +85,9 @@ from crossgrade.projection.transform import start
 from crossgrade.targets.prairielearn import PrairieLearnModel
 
 def broken(model): raise KeyError("curve table")
+def points(value):
+    return lambda model: replace(
+        model, tests=tuple(replace(test, points=value) for test in model.tests))
 def total(value): return lambda model: replace(model, total_score=value)
 
 ungradable = start(PrairieLearnModel)
@@ -84,6 +98,10 @@ ungradable = start(PrairieLearnModel)
     ("start(PrairieLearnModel) | total(1.5), ungradable", "1.5"),
     ("start(PrairieLearnModel) | total(-0.1), ungradable", "-0.1"),
     ("start(PrairieLearnModel) | total(float('nan')), ungradable", "nan"),
+    ("start(PrairieLearnModel) | sum_weighted() | points(float('nan')), ungradable",
+     "points on test_a to nan"),
+    ("start(PrairieLearnModel) | sum_weighted() | points('5'), ungradable",
+     "points on test_a to '5'"),
     ("start(PrairieLearnModel), ungradable", "total_score"),
     ("start(PrairieLearnModel) | broken, ungradable", "in broken"),
     ("start(PrairieLearnModel) | broken, start(PrairieLearnModel) | broken", "in broken"),
@@ -206,6 +224,14 @@ def test_missing_shared_files_matter_only_to_a_test_that_reads_them(tmp_path: Pa
     course, root = start_question(tmp_path, files={
         f"tests/{PL_TESTS}": READS_DATA, "fixture/data/data.json": DATA})
     run_question(course, root).assert_instructor_fault("CROSSGRADE_SERVER_FILES_COURSE")
+
+
+def test_a_missing_student_directory_is_an_instructor_fault(tmp_path: Path) -> None:
+    course, root = start_question(tmp_path, PASSING)
+    shutil.rmtree(root / "student")
+    outcome = run_question(course, root)
+    outcome.assert_instructor_fault("no submission directory", "contains student/")
+    assert "\nA TEST RAN" not in outcome.stdout
 
 
 def test_prairielearn_data_on_another_platform_is_explained(tmp_path: Path) -> None:
@@ -528,6 +554,56 @@ def test_a_large_group_loses_its_shared_runs_separately(
     (group,) = outcome.written["tests"]
     assert "left out" in group["message"]
     assert [len(runs(test)) for test in group["tests"]] == [3, 0]
+
+
+def failed(name: str, message: str) -> PLTest:
+    return PLTest(name=name, status="failed", message=message)
+
+
+def of_size(size: int) -> PLResults:
+    """Results that take exactly `size` bytes before compressing."""
+    def make(length: int) -> PLResults:
+        return PLResults(score=0.5, tests=(failed("a", "x" * length), failed("b", "short")))
+    return make(size - len(to_json(prairielearn_results.fields(make(0)))))
+
+
+def test_results_are_compressed_only_past_the_limit() -> None:
+    assert len(to_bytes(of_size(LIMIT))) == LIMIT
+    assert "encoding" not in json.loads(to_bytes(of_size(LIMIT)))
+    assert json.loads(to_bytes(of_size(LIMIT + 1)))["encoding"] == "lzma+base64"
+
+
+def test_nothing_is_too_large_for_the_element_to_decompress() -> None:
+    most = prairielearn_results.MAX_UNCOMPRESSED_BYTES
+    packed = json.loads(to_bytes(of_size(most)))
+    assert len(lzma.decompress(base64.b64decode(packed["data"]))) == most
+    shortened = json.loads(to_bytes(of_size(most + 1)))
+    assert "left out" in shortened["tests"][0]["message"]
+    assert shortened["tests"][1]["message"] == "short"
+
+
+@pytest.mark.parametrize("tests", [1, 40])
+def test_running_out_of_time_still_gives_results_that_fit(
+    monkeypatch: pytest.MonkeyPatch, tests: int,
+) -> None:
+    monkeypatch.setattr(prairielearn_results, "MAX_SEARCH_SECONDS", 0)
+
+    def run() -> PLProgramRun:
+        noise = "".join(random.choices(string.ascii_letters + string.digits, k=9000))
+        return PLProgramRun(
+            command="./main", stdin="", stdout=noise, stderr="", explanation="exited")
+
+    runs = tuple(run() for _ in range(200 // tests))
+    written = to_bytes(PLResults(score=0.5, tests=tuple(
+        replace(failed(f"test_{number}", "no"), program_runs=runs) if tests == 1 else
+        replace(failed(f"test_{number}", "no"), program_runs=tuple(run() for _ in runs))
+        for number in range(tests)
+    )))
+    assert len(written) <= LIMIT
+    results = json.loads(written)
+    assert results["score"] == 0.5
+    if "tests" in results:
+        assert len(results["tests"]) == tests
 
 
 # The container

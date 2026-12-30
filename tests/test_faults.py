@@ -1,5 +1,9 @@
 """Which failures cost one test, which stop the run, and who is told what."""
 
+import json
+import os
+from pathlib import Path
+
 import pytest
 
 from conftest import Grade
@@ -101,6 +105,24 @@ class TestRun(StudentTestCase):
     )
     outcome.assert_graded(50)
     assert 'File "student.py"' in outcome.test("test_a")["output"]
+    assert_valid_unicode(outcome.results)
+
+
+def assert_valid_unicode(results: object) -> None:
+    """A platform's database can refuse anything else, and the grade with it."""
+    json.dumps(results, ensure_ascii=False).encode()
+
+
+def test_a_file_name_that_is_not_valid_unicode_can_be_reported(grade: Grade) -> None:
+    def add_link(submission: Path) -> None:
+        os.symlink(b"/etc/passwd", os.fsencode(submission) + b"/bad\xff")
+
+    outcome = grade("""
+class TestRun(CrossgradeTestCase):
+    def test_a(self): pass
+""", prepare=add_link)
+    outcome.assert_submission_fault("lead out of it", "bad")
+    assert_valid_unicode(outcome.results)
 
 
 def test_a_student_thread_left_running_does_not_hang_the_run(grade: Grade) -> None:

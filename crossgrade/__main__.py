@@ -12,7 +12,7 @@ from crossgrade.errors import CrossgradeError
 from crossgrade.log import InstructorLog
 from crossgrade.pipeline import grade
 from crossgrade.platforms import PRAIRIELEARN
-from crossgrade.shipped import SHIPPED
+from crossgrade.bundles import PLATFORM_BUNDLES
 
 _ADAPTERS = {adapter.platform: adapter for adapter in (GradescopeAdapter, PrairieLearnAdapter)}
 
@@ -73,7 +73,7 @@ def main() -> int:
         adapter.prepare_results()
         tests_dir = Path(os.environ.get("CROSSGRADE_TESTS_DIR") or ".").resolve()
         log = InstructorLog()
-        adapter.write_results(grade(adapter, SHIPPED[adapter.platform], tests_dir, log))
+        adapter.write_results(grade(adapter, PLATFORM_BUNDLES[adapter.platform], tests_dir, log))
         log.write(f"Wrote {adapter.results_path}")
     except (CrossgradeError, OSError) as error:
         print(f"crossgrade: {error}", file=sys.stderr, flush=True)

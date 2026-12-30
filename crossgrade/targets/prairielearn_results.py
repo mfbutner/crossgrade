@@ -7,17 +7,21 @@ too large, and the student then gets no grade, so this shortens the output in it
 import base64
 import json
 import lzma
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, replace
 from typing import Any
 
-from crossgrade.emit import EmitModel
+from crossgrade.emit import EmitModel, to_json
 from crossgrade.errors import CrossgradeError
 
 MAX_BYTES = 1_000_000
 """PrairieLearn allows 1 MiB. Its documentation says 1 MB, so stay under the smaller one."""
 MAX_UNCOMPRESSED_BYTES = 8 * 1024 * 1024
 """The most the element will decompress."""
+MAX_SEARCH_SECONDS = 5
+"""How long to look for the least to leave out. PrairieLearn's limit for the whole job is 30
+seconds by default, and a student's output decides how slow this is."""
 
 _LEFT_OUT = "The results were too large, so the output that belongs here was left out."
 
@@ -82,11 +86,13 @@ def to_bytes(results: PLResults) -> bytes:
     }
     largest_first = sorted(outputs, key=lambda place: _size(outputs[place]), reverse=True)
     *others, smallest = largest_first or [()]
+    deadline = time.monotonic() + MAX_SEARCH_SECONDS
     without = {place: _replace_output(outputs[place], _LEFT_OUT) for place in others}
 
     # The last output isn't removed, because its beginning always fits.
     shortened = _cut_least(
         len(others), lambda count: _put(results, {p: without[p] for p in others[:count]}),
+        deadline,
     )
     if shortened is None and smallest:
         last = outputs[smallest]
@@ -97,7 +103,7 @@ def to_bytes(results: PLResults) -> bytes:
                 f"{len(runs)} student programs are shown.\n\n{last.message or ''}".rstrip(),
                 runs[:len(runs) - count],
             ),
-        }))
+        }), deadline)
     if shortened is None:
         raise CrossgradeError(
             f"The results are over {MAX_BYTES:,} bytes even without any test's output. "
@@ -106,16 +112,20 @@ def to_bytes(results: PLResults) -> bytes:
     return shortened
 
 
-def _cut_least(most: int, cut: Callable[[int], PLResults]) -> bytes | None:
-    """The first of `cut(0)`, `cut(1)` and so on that fits, or `None` if `cut(most)` doesn't.
+def _cut_least(
+    most: int, cut: Callable[[int], PLResults], deadline: float,
+) -> bytes | None:
+    """The first of `cut(1)`, `cut(2)` and so on that fits, or `None` if `cut(most)` doesn't.
 
-    Compressing takes seconds when the results are this large, so this doesn't try them all.
+    The caller already knows that `cut(0)` doesn't fit. Compressing takes seconds when the
+    results are this large, so this doesn't try them all. After the deadline it settles for
+    the best so far, which may leave out more than it has to.
     """
-    best = _encode(cut(most))
+    best = _encode(cut(most)) if most > 0 else None
     if best is None:
         return None
-    too_large, fits = -1, most
-    while fits - too_large > 1:
+    too_large, fits = 0, most
+    while fits - too_large > 1 and time.monotonic() < deadline:
         middle = (too_large + fits) // 2
         encoded = _encode(cut(middle))
         if encoded is None:
@@ -127,29 +137,31 @@ def _cut_least(most: int, cut: Callable[[int], PLResults]) -> bytes | None:
 
 def _encode(results: PLResults) -> bytes | None:
     """The file as it would be written, compressed if needed, or `None` if it is too large."""
-    content = _fields(results)
-    plain = json.dumps(content, allow_nan=False).encode()
+    content = fields(results)
+    plain = to_json(content)
     if len(plain) <= MAX_BYTES:
         return plain
     if len(plain) > MAX_UNCOMPRESSED_BYTES:
         return None
     # PrairieLearn reads these itself, so they can't be compressed.
     outside = {name: content[name] for name in ("score", "gradable") if name in content}
-    packed = json.dumps(outside | {
+    # The default preset can take over 10 seconds here. This one takes 1 to 3.
+    packed = to_json(outside | {
         "encoding": "lzma+base64",
-        "data": base64.b64encode(lzma.compress(plain)).decode(),
-    }).encode()
+        "data": base64.b64encode(lzma.compress(plain, preset=0)).decode(),
+    })
     return packed if len(packed) <= MAX_BYTES else None
 
 
-def _fields(value: PLResults | PLTest) -> dict[str, Any]:
+def fields(value: PLResults | PLTest) -> dict[str, Any]:
+    """What is written, without the fields that are `None`."""
     return asdict(value, dict_factory=lambda items: {
         name: item for name, item in items if item is not None
     })
 
 
 def _size(test: PLTest) -> int:
-    return len(json.dumps(_fields(replace(test, tests=None))))
+    return len(json.dumps(fields(replace(test, tests=None))))
 
 
 def _places(results: PLResults) -> list[tuple[_Place, PLTest]]:

@@ -1,5 +1,7 @@
 """The errors the harness raises, and the signals an instructor raises."""
 
+from typing import TypeGuard
+
 from crossgrade.result import ProgramResult, ProgramRun
 
 
@@ -7,7 +9,7 @@ class CrossgradeError(Exception):
     """The harness found a mistake in how a course uses it."""
 
 
-def is_number(value: object) -> bool:
+def is_number(value: object) -> TypeGuard[int | float]:
     """Check a course's argument at runtime, since a course may not be type checked."""
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 

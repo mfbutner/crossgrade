@@ -14,7 +14,7 @@ from crossgrade.programs import ProgramRunner
 from crossgrade.projection.models import DataModel
 from crossgrade.projection.projection_set import ProjectionSet
 from crossgrade.result import RunResult
-from crossgrade.shipped import Shipped
+from crossgrade.bundles import PlatformBundle
 from crossgrade.testcase import attach
 from crossgrade.weighting import resolve_weights
 
@@ -22,11 +22,11 @@ from crossgrade.weighting import resolve_weights
 # SystemExit or KeyboardInterrupt and a run must always produce a result.
 
 
-def grade(adapter: Adapter, shipped: Shipped, tests_dir: Path, log: InstructorLog) -> bytes:
+def grade(adapter: Adapter, bundle: PlatformBundle, tests_dir: Path, log: InstructorLog) -> bytes:
     """Grade the submission. Always returns results, even when the run is ungradable."""
     phase = "declaration"
     try:
-        course = Course(tests_dir, shipped, adapter.shared_code)
+        course = Course(tests_dir, bundle, adapter.shared_code)
         course.load_declaration()
         # Loaded before anything else can fail, so that its ungradable chain is
         # available to report the failure.
@@ -34,7 +34,7 @@ def grade(adapter: Adapter, shipped: Shipped, tests_dir: Path, log: InstructorLo
         projections = course.load_projections()
         run, attributor = _run(adapter, course, log)
         phase = "emit"
-        return shipped.emitter.emit(_project(projections, run, attributor, log))
+        return bundle.emitter.emit(_project(projections, run, attributor, log))
     except BaseException as exc:
         reason = Attributor(import_hint=adapter.import_hint).reason(exc, phase=phase)
         log.ungradable(reason)

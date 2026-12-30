@@ -1,4 +1,4 @@
-"""What the harness ships for each platform it supports."""
+"""The platform bundle for each platform the harness supports."""
 
 from dataclasses import dataclass
 from typing import Any
@@ -11,7 +11,7 @@ from crossgrade.targets.prairielearn import PrairieLearnEmitter, prairielearn_st
 
 
 @dataclass(frozen=True, kw_only=True)
-class Shipped:
+class PlatformBundle:
     platform: str
     emitter: Emitter[Any, Any]
     factory: str
@@ -20,15 +20,15 @@ class Shipped:
     """Used when a course has no `projections.py`, or `None` if it must have one."""
 
 
-SHIPPED = {
-    GRADESCOPE: Shipped(
+PLATFORM_BUNDLES = {
+    GRADESCOPE: PlatformBundle(
         platform=GRADESCOPE,
         emitter=GradescopeEmitter(),
         factory=gradescope_standard.__name__,
         # The grade is in points, and only the course knows how many.
         default_projections=None,
     ),
-    PRAIRIELEARN: Shipped(
+    PRAIRIELEARN: PlatformBundle(
         platform=PRAIRIELEARN,
         emitter=PrairieLearnEmitter(),
         factory=prairielearn_standard.__name__,

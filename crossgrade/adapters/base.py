@@ -117,7 +117,8 @@ class Adapter(abc.ABC):
         This shares no code with the emitter, since the emitter may be what broke.
         """
         try:
-            return json.dumps(self._emergency(reason), indent=2).encode()
+            text = json.dumps(self._emergency(reason), indent=2, ensure_ascii=False)
+            return text.encode(errors="replace")
         except Exception:
             return self.last_resort
 

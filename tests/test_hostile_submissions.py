@@ -139,6 +139,21 @@ def test_private_files_are_out_of_reach(grade_in_docker: Grade, attack: str) -> 
     assert SECRET not in str(outcome.results)
 
 
+def test_output_that_cannot_be_compressed_does_not_lose_the_grade(
+    grade_in_prairielearn: Grade,
+) -> None:
+    outcome = grade_in_prairielearn(f"""
+class TestNoise(CrossgradeTestCase):
+    def test_a(self):  # {SECRET}
+        for _ in range(200): self.run_student_program("sh noise.sh")
+        self.fail("no")
+    def test_b(self): pass
+""", submission={"noise.sh": "head -c 9000 /dev/urandom | base64\n"})
+    outcome.assert_graded(50)
+    assert "were too large, so only the first" in outcome.test("test_a")["message"]
+    assert SECRET not in str(outcome.results)
+
+
 def test_starting_in_a_private_directory_is_refused(grade_in_either: Grade) -> None:
     grade_in_either("""
 class TestDirectory(CrossgradeTestCase):
