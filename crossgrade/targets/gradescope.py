@@ -199,8 +199,11 @@ def _hidden_entry(name: str, output: str) -> GradescopeTestResult:
 
 
 def _has_hidden_details(test: GradescopeTestResult) -> bool:
-    """Whether the test failed and its student isn't told everything about why."""
-    return test.status is Status.FAILED and any(run.hide_details for run in test.programs)
+    """Whether the test failed and its student isn't told everything about why.
+
+    Hiding a student program's details hides the expected output too.
+    """
+    return test.status is Status.FAILED and any(run.hides_expected for run in test.programs)
 
 
 def _plain(points: float) -> str:

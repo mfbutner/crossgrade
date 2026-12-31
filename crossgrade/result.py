@@ -44,6 +44,23 @@ class ProgramResult:
 
 
 @dataclass(frozen=True, kw_only=True)
+class Mismatch:
+    """A comparison that a student program's stdout failed.
+
+    Check the run's `hides_expected` before showing a student any of it.
+    """
+
+    expected: str
+    """The expected output, shortened for display like the run's `stdout`."""
+    hide_expected: bool
+    diff_expected: str
+    """The start of the expected output, for computing a diff. Unlike `expected`, nothing is
+    missing from its middle."""
+    diff_stdout: str
+    """The start of what the student program printed, for the same purpose."""
+
+
+@dataclass(frozen=True, kw_only=True)
 class ProgramRun:
     """What people are told about one command run as the student.
 
@@ -68,6 +85,13 @@ class ProgramRun:
     when: str | None = None
     """When it ran, such as "before the tests", or `None` if a test ran it."""
     instructor_note: str = ""
+    mismatch: Mismatch | None = None
+    """The first comparison of its stdout that failed in the test this is listed under."""
+
+    @property
+    def hides_expected(self) -> bool:
+        """Whether the student may not see `mismatch`."""
+        return self.hide_details or (self.mismatch is not None and self.mismatch.hide_expected)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -101,7 +125,7 @@ class TestCaseResult:
     One that `setUpModule` ran counts too, because unittest doesn't tell them apart."""
     own_programs: tuple[ProgramRun, ...] = ()
     """The student programs the test itself ran. In both, compiling is included only when
-    it failed."""
+    it failed. Any other student program whose output didn't match in this test comes first."""
 
     @property
     def programs(self) -> tuple[ProgramRun, ...]:

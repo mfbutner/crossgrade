@@ -2,17 +2,21 @@
 
 import shlex
 import unittest
+import weakref
 from collections.abc import Iterable
 from dataclasses import replace
 
-from crossgrade.errors import StudentProgramError
+from crossgrade.comparison import same_words
+from crossgrade.errors import CrossgradeError, StudentProgramError
 from crossgrade.isolation import Execution, Isolation, Request
 from crossgrade.log import InstructorLog
 from crossgrade.messages import describe_programs, shorten
-from crossgrade.result import ProgramResult, ProgramRun
+from crossgrade.result import Mismatch, ProgramResult, ProgramRun
 
 MAX_OUTPUT = 10_000_000
 _MAX_SHOWN = 10_000
+_MAX_COMPARED = 200_000
+"""Characters of each side kept for a diff."""
 
 
 class ProgramRunner:
@@ -31,6 +35,12 @@ class ProgramRunner:
         self._before_finish: int | None = 0
         self._class_programs: tuple[ProgramRun, ...] = ()
         self._finished: list[type[unittest.TestCase]] = []
+        # Which student program each result came from, by the result's `id`. A result can be
+        # large, so this doesn't keep it once the test is done with it.
+        self._runs: dict[int, tuple[weakref.ref[ProgramResult], ProgramRun]] = {}
+        # The running test's first mismatch for each student program, by the run's `id`. Two
+        # runs can be equal, so only their identity tells them apart.
+        self._mismatches: dict[int, tuple[ProgramRun, Mismatch]] = {}
 
     def start_run(self, test_classes: Iterable[type[unittest.TestCase]]) -> None:
         for test_class in test_classes:
@@ -63,17 +73,39 @@ class ProgramRunner:
         while self._finished:
             self._mark_end_of(self._finished.pop())
         self._current = []
+        self._mismatches = {}
         self._in_test = True
 
-    def finish_test(self) -> tuple[ProgramRun, ...]:
-        """The student programs that explain the test that just ran."""
+    def finish_test(
+        self, *, passed: bool,
+    ) -> tuple[tuple[ProgramRun, ...], tuple[ProgramRun, ...]]:
+        """The student programs that explain the test that just ran: its class's and its own.
+
+        They have what didn't match, unless the test passed.
+        """
         self._in_test = False
-        return (*self._class_programs, *self._current)
+        if passed:
+            self._mismatches = {}
+        return self._programs_of_test()
+
+    def _programs_of_test(self) -> tuple[tuple[ProgramRun, ...], tuple[ProgramRun, ...]]:
+        waiting = dict(self._mismatches)
+
+        def explained(run: ProgramRun) -> ProgramRun:
+            _, mismatch = waiting.pop(id(run), (run, None))
+            return replace(run, mismatch=mismatch) if mismatch is not None else run
+
+        of_class = tuple(map(explained, self._class_programs))
+        own = tuple(map(explained, self._current))
+        # Those left came from another test or class, or from compiling.
+        others = (replace(run, mismatch=mismatch) for run, mismatch in waiting.values())
+        return of_class, (*others, *own)
 
     def leading_to_problem(self) -> tuple[ProgramRun, ...]:
         """The student programs that explain a problem that is stopping the run now."""
         if self._in_test:
-            return (*self._class_programs, *self._current)
+            of_class, own = self._programs_of_test()
+            return (*of_class, *own)
         if self._before_finish is not None:
             in_next_class = tuple(self._outside[self._before_finish:])
             if in_next_class:
@@ -97,19 +129,58 @@ class ProgramRunner:
                 f"Your code didn't compile. The compiler {run.ending} and printed nothing."
             )
         if message is not None or not is_compile:
-            self._record(run)
+            recorded = self._record(run)
+        else:
+            recorded = run
+        self._remember(result, recorded)
         if message is not None:
             raise StudentProgramError(message, result=result, run=run)
         return result
 
-    def _record(self, run: ProgramRun) -> None:
+    def matches(
+        self, result: ProgramResult, expected: str, *, hide_expected: bool,
+    ) -> bool:
+        """Whether stdout has the expected words. If not, note it for the running test."""
+        run = self._run_of(result)
+        _check_text(expected)
+        stdout = result.stdout
+        if same_words(stdout, expected):
+            return True
+        if self._in_test and id(run) not in self._mismatches:
+            self._mismatches[id(run)] = (run, Mismatch(
+                expected=_shorten(expected), hide_expected=bool(hide_expected),
+                diff_expected=expected[:_MAX_COMPARED], diff_stdout=stdout[:_MAX_COMPARED],
+            ))
+        return False
+
+    def _remember(self, result: ProgramResult, run: ProgramRun) -> None:
+        key = id(result)
+        self._runs[key] = (weakref.ref(result, lambda _: self._runs.pop(key, None)), run)
+
+    def _run_of(self, result: object) -> ProgramRun:
+        if not isinstance(result, ProgramResult):
+            raise CrossgradeError(
+                "Compare the result of running a student program, not its stdout or "
+                f"anything else. This was given {type(result).__name__}."
+            )
+        found = self._runs.get(id(result))
+        if found is None:
+            raise CrossgradeError(
+                "Only a result that Crossgrade returned during this run can be compared, "
+                "not a copy or one made by hand."
+            )
+        return found[1]
+
+    def _record(self, run: ProgramRun) -> ProgramRun:
+        """List the run under what is running now. Returns it as it was listed."""
         if self._in_test:
             self._current.append(run)
-            return
+            return run
         when = "after the tests" if self._before_finish is None else "before the tests"
         run = replace(run, when=when)
         self._outside.append(run)
         self._log.write(describe_programs([run], for_instructor=True))
+        return run
 
     def _describe(
         self, done: Execution, request: Request, hide_details: bool, is_compile: bool,
@@ -140,6 +211,11 @@ class ProgramRunner:
                 if done.escapes else ""
             ),
         )
+
+
+def _check_text(expected: object) -> None:
+    if not isinstance(expected, str):
+        raise CrossgradeError(f"The expected output must be text, not {expected!r}.")
 
 
 def _shorten(text: str) -> str:

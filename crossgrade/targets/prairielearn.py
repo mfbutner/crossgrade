@@ -3,7 +3,7 @@
 import math
 import shlex
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import override
 
 from crossgrade.emit import Emitter
@@ -130,7 +130,9 @@ def _tests_and_groups(
     """Group the tests of each class that ran a student program for all of them."""
     together: dict[object, list[TestResultWithPoints]] = {}
     for number, test in enumerate(tests):
-        key = (test.test_class, test.class_programs) if test.class_programs else number
+        # Each test can have found something different wrong with the same output.
+        shared = tuple(replace(run, mismatch=None) for run in test.class_programs)
+        key = (test.test_class, shared) if shared else number
         together.setdefault(key, []).append(test)
     for members in together.values():
         if members[0].class_programs:
@@ -150,7 +152,8 @@ def _group(tests: list[TestResultWithPoints], *, graded: bool) -> PLTest:
         points=_sum(test.points for test in tests),
         max_points=_sum(test.max_points for test in tests),
         program_runs=(
-            tuple(_program_run(run, "") for run in tests[0].class_programs) if failed else None
+            tuple(_program_run(replace(run, mismatch=None), "") for run in tests[0].class_programs)
+            if failed else None
         ),
         tests=tuple(_test(test, graded=graded) for test in tests),
     )
@@ -171,7 +174,8 @@ def _test(test: TestResultWithPoints, *, graded: bool) -> PLTest:
         max_points=test.max_points,
         message=shorten(result_message(test), MAX_TEXT) or None,
         program_runs=(
-            tuple(_program_run(run, already_shown) for run in test.own_programs) or None
+            (*(_comparison(run) for run in test.class_programs if run.mismatch is not None),
+             *(_program_run(run, already_shown) for run in test.own_programs)) or None
             if test.status is Status.FAILED else None
         ),
     )
@@ -191,7 +195,24 @@ def _program_run(run: ProgramRun, already_shown: str) -> PLProgramRun:
         stdout=output(run.stdout),
         stderr=output(run.stderr),
         explanation=run.ending,
+        expected_output=_expected_output(run),
     )
+
+
+def _comparison(run: ProgramRun) -> PLProgramRun:
+    """What a test expected of a run that its group already shows."""
+    command = _command(run)
+    return PLProgramRun(
+        command=Hidden(value=command) if run.hide_details else command,
+        expected_output=_expected_output(run),
+    )
+
+
+def _expected_output(run: ProgramRun) -> str | Hidden | None:
+    if run.mismatch is None:
+        return None
+    expected = run.mismatch.expected
+    return Hidden(value=expected) if run.hides_expected else expected
 
 
 def _command(run: ProgramRun) -> str:

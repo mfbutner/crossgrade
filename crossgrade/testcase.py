@@ -106,6 +106,30 @@ class CrossgradeTestCase(unittest.TestCase):
             hide_details=hide_details, is_compile=True,
         )
 
+    def assert_output(
+        self, result: ProgramResult, expected: str, *, hide_expected: bool = False,
+    ) -> None:
+        """Fail the test unless a student program printed the expected words, in order.
+
+        Only stdout is compared. Spacing and line breaks don't matter, and neither does the
+        exit code. `result` is what `run_student_program` returned.
+
+        If the test fails, the student sees `expected`, unless `hide_expected` is true or
+        the student program was run with `hide_details=True`.
+        """
+        if not self.does_out_match(result, expected, hide_expected=hide_expected):
+            self.fail("Your program's output doesn't match the expected output.")
+
+    def does_out_match(
+        self, result: ProgramResult, expected: str, *, hide_expected: bool = False,
+    ) -> bool:
+        """The same comparison as `assert_output`, for a test that sets its own score.
+
+        If the test ends as failed, the student sees `expected` from the first comparison
+        of each `result` that didn't match. So compare with the preferred answer first.
+        """
+        return self._programs.matches(result, expected, hide_expected=hide_expected)
+
     @override
     def run(self, result: unittest.TestResult | None = None) -> unittest.TestResult | None:
         if result is None or isinstance(result, Collector):

@@ -54,7 +54,7 @@ class TestDouble(CrossgradeTestCase):
     def test_doubles(self):
         result = self.run_student_program("./main", stdin="21\n")
         self.assertEqual(result.exit_code, 0)
-        self.assertEqual(result.stdout, "42\n")
+        self.assert_output(result, "42")
 ```
 
 Both methods work in tests and in `setUpClass`, and take the same arguments:
@@ -95,7 +95,7 @@ Some advice:
 
 A failed test shows the message you set, if any, and why it failed. Then it shows each student program the test ran: the command, added variables, stdin, stdout, stderr and how it ended. Student programs its class ran in `setUpClass` come first. Each text past 10,000 characters is shortened, and so is a test's whole output, or the message above the tests, past 20,000.
 
-`hide_details=True` leaves only how the student program ended. Your test still gets the full result. On PrairieLearn, you see the rest on the manual grading page. On Gradescope, if the test fails, a hidden entry worth 0 points comes right after it, with the details and any traceback. Only you can see it. Gradescope then shows the student "-" as their autograder score until you publish grades, so a message above the tests tells them the score, unless you hid a test yourself. The option doesn't change your own assertion messages, and `assertEqual(result.stdout, expected)` shows both values.
+`hide_details=True` leaves only how the student program ended. Your test still gets the full result. On PrairieLearn, you see the rest on the manual grading page. On Gradescope, if the test fails, a hidden entry worth 0 points comes right after it, with the details and any traceback. Only you can see it. Gradescope then shows the student "-" as their autograder score until you publish grades, so a message above the tests tells them the score, unless you hid a test yourself. The option doesn't change your own assertion messages, and `assertEqual(result.stdout, expected)` shows both values. Use [`assert_output`](#compare-output) instead, which doesn't.
 
 ### Known limits
 
@@ -109,6 +109,47 @@ A failed test shows the message you set, if any, and why it failed. Then it show
 - If you forget `hide_details=True`, that test's input is revealed.
 - In a pipe, the exit code is the last command's. If `./main` crashes in `./main | sort`, the exit code is 0 and only stderr shows the crash. `hide_details=True` hides that from the student.
 - Crossgrade limits only time and output, not memory, processes or disk space.
+
+## Compare output
+
+- `self.assert_output(result, expected)` fails the test if the student program's output is wrong.
+- `self.does_out_match(result, expected)` returns true or false and never fails the test, so you can check several inputs and [set a score](#give-partial-credit).
+
+`result` is what `run_student_program` returned, not its `stdout`. It can come from `setUpClass`. A copy, or anything else, stops the run as your mistake.
+
+**Only words are compared.** Output matches if it has the same words in the same order, whatever the spaces, tabs and line breaks between them. `1 2 3` matches the same numbers on three lines, but not `123`. For exact spacing, use `assertEqual(result.stdout, expected)`.
+
+Only stdout is compared. If the exit code matters, check it too:
+
+```python
+result = self.run_student_program("./main", stdin="21\n")
+self.assert_output(result, "42")
+self.assertEqual(result.exit_code, 0)
+```
+
+If the test ends as failed, even with partial credit, the student sees the expected output under the student program it belongs to. A passed test never shows it. When one result is compared more than once, only the first comparison that didn't match is shown. So if you accept several answers, compare with the one you prefer first:
+
+```python
+self.assertTrue(
+    self.does_out_match(result, "3 1/2") or self.does_out_match(result, "3.5"),
+    "The total is wrong.",
+)
+```
+
+To compare what a student program printed before it ran out of time, catch `StudentProgramError`. Its `result` is `None` if nothing could be started:
+
+```python
+try:
+    result = self.run_student_program("./main", timeout=2)
+except StudentProgramError as error:
+    if error.result is None or not error.result.timed_out:
+        raise
+    self.cur_test.message = "Your program didn't stop by itself."
+    result = error.result
+self.assert_output(result, expected)
+```
+
+To hide the answer, pass `hide_expected=True` to either method. The student still sees their own output, and is told that the expected output is hidden. Running the student program with `hide_details=True` hides both. You see what was hidden in the same places as [other hidden details](#what-the-student-sees).
 
 ## Give partial credit
 
@@ -130,13 +171,13 @@ class TestDouble(CrossgradeTestCase):
         correct = 0
         for number in numbers:
             result = self.run_student_program("./main", stdin=f"{number}\n", timeout=2)
-            if result.exit_code == 0 and result.stdout.split() == [str(2 * number)]:
+            if self.does_out_match(result, str(2 * number)) and result.exit_code == 0:
                 correct += 1
             self.cur_test.score = correct / len(numbers)
             self.cur_test.message = f"{correct} of {len(numbers)} numbers were doubled correctly."
 ```
 
-Set the score after checking the work it is for, because a score that was set stands even if the test fails later. Above, a student program that never stops on the fourth number ends the test, and the student keeps what the first three earned.
+Set the score after checking the work it is for, because a score that was set stands even if the test fails later. Above, a student program that never stops on the fourth number ends the test, and the student keeps what the first three earned. The student also sees the [expected output](#compare-output) for each number that printed the wrong thing.
 
 | How the test ends | You set a score | You didn't |
 |---|---|---|

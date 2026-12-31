@@ -11,10 +11,10 @@ something from it.
 | §3 `adapters/`, `targets/` | Gradescope, PrairieLearn | Generic |
 | §3 The output pipeline | `start`, `sum_weighted`, `denominate`, `gradescope_ungradable`, `tell_withheld_total`, `add_hidden_details`, `ProjectionSet`, `Emitter`, the emergency writer, PrairieLearn's size limit | Every other transform, two-phase freezing, `platform_input` on the data model |
 | §3 Docker packaging, Local development workflow | The Gradescope and PrairieLearn images, local runs with `CROSSGRADE_GRADESCOPE_ROOT` or `CROSSGRADE_PRAIRIELEARN_ROOT` | A CLI |
-| §4 State model | `@weight` on tests, `student_dir`, `self.cur_test` with only `score` and `message`, partial credit, and on PrairieLearn `self.data` and `server_files_course_dir` | Every other field of `self.cur_test`, course-defined fields, `self.submission`, `field()` and other decorators, sections, penalties, extra credit, display order, diffs, `Omit`, sealed models for a course to extend, `CrossgradePolicy`, `self.submission_history` |
+| §4 State model | `@weight` on tests, `student_dir`, `self.cur_test` with only `score` and `message`, partial credit, `assert_output`, `does_out_match`, showing the expected output, and on PrairieLearn `self.data` and `server_files_course_dir` | Every other field of `self.cur_test`, course-defined fields, `self.submission`, `field()` and other decorators, sections, penalties, extra credit, display order, diffs, `Omit`, sealed models for a course to extend, `CrossgradePolicy`, `self.submission_history` |
 | §5 Reliability requirements | Fault attribution, ungradable runs, what the student is told | `diagnostics.py`, `subTest`, skipped tests, expected failures |
 | §6 item 1, the PrairieLearn results element | `flexible-autograder-results`, its examples and an example question, Crossgrade writing its format | Diffs from Crossgrade, `hide_details` accepting names |
-| §8 Security & isolation | `run_student_program`, `compile_student_program`, the `student` user, `hide_details` | Importing student code safely, limits on memory, processes, disk and network |
+| §8 Security & isolation | `run_student_program`, `compile_student_program`, the `student` user, `hide_details`, `hide_expected` | Importing student code safely, limits on memory, processes, disk and network |
 
 ## 1. Purpose
 

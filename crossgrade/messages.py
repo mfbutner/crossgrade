@@ -12,6 +12,7 @@ from crossgrade.result import (
     UngradableReason,
 )
 
+_EXPECTED_IS_HIDDEN = "Your instructor has hidden the expected output."
 _NO_GRADE = "No grade was produced. Any 0 shown here is not a grade."
 
 
@@ -99,7 +100,7 @@ def _failure_message(failure: Failure) -> str:
 def describe_programs(
     programs: Iterable[ProgramRun], *, already_shown: str = "", for_instructor: bool = False,
 ) -> str:
-    """Describe each run. The instructor's copy ignores `hide_details`."""
+    """Describe each run. The instructor's copy hides nothing."""
     return "\n\n".join(
         _describe(program, already_shown, for_instructor) for program in programs
     )
@@ -112,6 +113,8 @@ def _describe(run: ProgramRun, already_shown: str, for_instructor: bool) -> str:
     lines = [f"--- {title} ---"]
     if run.hide_details and not for_instructor:
         lines += [f"How it ended: {run.ending}", "Your instructor has hidden the details."]
+        if run.mismatch is not None:
+            lines.append(_EXPECTED_IS_HIDDEN)
         return "\n".join(lines)
     lines.append(f"Command: {run.command}")
     if run.directory is not None:
@@ -128,6 +131,14 @@ def _describe(run: ProgramRun, already_shown: str, for_instructor: bool) -> str:
             lines.append(f"{name}: (shown above)")
         else:
             lines.append(f"{name}:\n{text.removesuffix('\n')}")
+    if run.mismatch is not None:
+        expected = run.mismatch.expected
+        if run.hides_expected and not for_instructor:
+            lines.append(_EXPECTED_IS_HIDDEN)
+        elif expected:
+            lines.append(f"expected output:\n{expected.removesuffix('\n')}")
+        else:
+            lines.append("expected output: (empty)")
     return "\n".join(lines)
 
 

@@ -98,20 +98,25 @@ class Collector(unittest.TestResult):
     def stopTest(self, test: unittest.TestCase) -> None:
         super().stopTest(test)
         cur_test = running_test.finish()
-        programs = self._programs.finish_test() if self._programs is not None else ()
-        if self._status is None:
-            # An exception such as KeyboardInterrupt reaches `halt` only after this.
-            self._interrupted = programs
         score_set = score_set_by(cur_test)
         score = score_set
         if score is None:
             score = 1.0 if self._status is Status.PASSED else 0.0
         if self._status is Status.PASSED and score < 1.0:
             self._status = Status.FAILED
+        class_programs, own_programs = (
+            self._programs.finish_test(passed=self._status is Status.PASSED)
+            if self._programs is not None else ((), ())
+        )
+        if self._status is None:
+            # An exception such as KeyboardInterrupt reaches `halt` only after this.
+            self._interrupted = (*class_programs, *own_programs)
         if self._status is not Status.PASSED or self._reason is not None:
-            own = [program for program in programs if program.when is None]
-            if own:  # The others were logged when they ran.
-                self._log.write(describe_programs(own, for_instructor=True))
+            # The class's were logged when they ran, but without what this test expected.
+            unlogged = [run for run in class_programs if run.mismatch is not None]
+            unlogged += own_programs
+            if unlogged:
+                self._log.write(describe_programs(unlogged, for_instructor=True))
         if cur_test.message:  # The results may have it shortened, or not at all.
             self._log.write(f"Message to the student:\n{cur_test.message}")
         # A test that stopped the run didn't finish, so it has no result.
@@ -129,8 +134,8 @@ class Collector(unittest.TestResult):
             status=self._status,
             message=cur_test.message,
             failure=self._failure,
-            class_programs=tuple(run for run in programs if run.when is not None),
-            own_programs=tuple(run for run in programs if run.when is None),
+            class_programs=class_programs,
+            own_programs=own_programs,
         ))
         self._failure = None
 

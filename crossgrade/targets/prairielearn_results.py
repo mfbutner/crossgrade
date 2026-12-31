@@ -37,10 +37,11 @@ class Hidden:
 @dataclass(frozen=True, kw_only=True)
 class PLProgramRun:
     command: str | Hidden
-    stdin: str | Hidden
-    stdout: str | Hidden | None
-    stderr: str | Hidden | None
-    explanation: str
+    stdin: str | Hidden | None = None
+    stdout: str | Hidden | None = None
+    stderr: str | Hidden | None = None
+    explanation: str | None = None
+    expected_output: str | Hidden | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
