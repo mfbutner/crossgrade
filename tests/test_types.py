@@ -1,4 +1,5 @@
-"""Pyright rejects a chain whose steps don't fit (ADR 0004)."""
+"""Mistakes pyright reports: a chain whose steps don't fit (ADR 0004), and misuse of
+`self.cur_test` (ADR 0008)."""
 
 import json
 import subprocess
@@ -56,3 +57,21 @@ def test_a_valid_chain_keeps_the_courses_own_type(tmp_path: Path) -> None:
     assert errors == []
     assert len(revealed) == 1
     assert "Chain[RunResult, CourseModel]" in revealed[0]
+
+
+def test_misuse_of_cur_test_is_reported(tmp_path: Path) -> None:
+    errors, _ = pyright(tmp_path, """
+from crossgrade import CrossgradeTestCase
+
+class TestOne(CrossgradeTestCase):
+    def test_a(self) -> None:
+        self.cur_test.score += 0.5
+        self.cur_test.message = "good"
+        self.cur_test.scroe = 0.5
+        self.cur_test.score = "half"
+        self.cur_test.message = 5
+        self.cur_test = 0.5
+""")
+    assert len(errors) == 4, errors
+    for error, problem in zip(errors, ("scroe", '"score"', '"message"', '"cur_test"')):
+        assert problem in error

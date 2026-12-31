@@ -8,6 +8,7 @@ from types import CodeType, FunctionType, MethodType, TracebackType
 from typing import Any, override
 
 from crossgrade.attribution import Attributor, full_traceback
+from crossgrade.current_test import running_test, score_set_by
 from crossgrade.errors import CrossgradeError, UngradableError
 from crossgrade.log import InstructorLog
 from crossgrade.messages import describe_programs
@@ -64,6 +65,7 @@ class Collector(unittest.TestResult):
         super().startTest(test)
         self._status = None
         self._failure = None
+        running_test.start()
         if self._programs is not None:
             self._programs.start_test()
         self._log.write(f"Running {test.id()}")
@@ -95,24 +97,37 @@ class Collector(unittest.TestResult):
     @override
     def stopTest(self, test: unittest.TestCase) -> None:
         super().stopTest(test)
+        cur_test = running_test.finish()
         programs = self._programs.finish_test() if self._programs is not None else ()
         if self._status is None:
             # An exception such as KeyboardInterrupt reaches `halt` only after this.
             self._interrupted = programs
+        score_set = score_set_by(cur_test)
+        score = score_set
+        if score is None:
+            score = 1.0 if self._status is Status.PASSED else 0.0
+        if self._status is Status.PASSED and score < 1.0:
+            self._status = Status.FAILED
         if self._status is not Status.PASSED or self._reason is not None:
             own = [program for program in programs if program.when is None]
             if own:  # The others were logged when they ran.
                 self._log.write(describe_programs(own, for_instructor=True))
+        if cur_test.message:  # The results may have it shortened, or not at all.
+            self._log.write(f"Message to the student:\n{cur_test.message}")
         # A test that stopped the run didn't finish, so it has no result.
         if self._status is None or self._reason is not None:
             return
-        self._log.write(f"  {self._status}")
+        self._log.write(
+            f"  {self._status}"
+            + (f", with a score of {score:g}" if score_set is not None else "")
+        )
         self._tests.append(TestCaseResult(
             name=method_name(test),
             test_class=test.id().rpartition(".")[0],
             weight=self._weights[test.id()],
-            score=1.0 if self._status is Status.PASSED else 0.0,
+            score=score,
             status=self._status,
+            message=cur_test.message,
             failure=self._failure,
             class_programs=tuple(run for run in programs if run.when is not None),
             own_programs=tuple(run for run in programs if run.when is None),

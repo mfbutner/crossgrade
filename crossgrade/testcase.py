@@ -5,9 +5,10 @@ import unittest
 from collections.abc import Mapping
 from contextlib import AbstractContextManager
 from pathlib import Path
-from typing import Any, NoReturn, override
+from typing import Any, override
 
 from crossgrade.collector import Collector
+from crossgrade.current_test import CurrentTestSlot, running_test
 from crossgrade.errors import CrossgradeError
 from crossgrade.isolation import Command, Request
 from crossgrade.programs import MAX_OUTPUT, ProgramRunner
@@ -56,6 +57,8 @@ class CrossgradeTestCase(unittest.TestCase):
     student_dir = _student_dir
     """The absolute path of the working copy of the submission."""
     _programs = _programs
+    cur_test: CurrentTestSlot = running_test
+    """The running test's `score` and `message`, which it can set. Each test gets its own."""
 
     @classmethod
     def run_student_program(
@@ -102,10 +105,6 @@ class CrossgradeTestCase(unittest.TestCase):
                     env=env, max_output=max_output),
             hide_details=hide_details, is_compile=True,
         )
-
-    @property
-    def cur_test(self) -> NoReturn:
-        raise CrossgradeError("self.cur_test isn't supported yet.")
 
     @override
     def run(self, result: unittest.TestResult | None = None) -> unittest.TestResult | None:

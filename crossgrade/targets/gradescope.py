@@ -8,8 +8,8 @@ from crossgrade.errors import CrossgradeError
 from crossgrade.messages import (
     MAX_TEXT,
     describe_programs,
-    failure_text,
     instructor_report,
+    result_text,
     shorten,
     student_message,
 )
@@ -27,7 +27,7 @@ HIDDEN = "hidden"
 class GradescopeTestResult(TestResultWithPoints):
     visibility: str = VISIBLE
     output: str | None = None
-    """Replaces the text normally built from `failure` and `programs`."""
+    """Replaces the text normally built from `message`, `failure` and `programs`."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -118,11 +118,11 @@ class add_hidden_details:
         tests: list[GradescopeTestResult] = []
         for test in model.tests:
             tests.append(test)
-            if test.failure is not None and _has_hidden_details(test):
+            if _has_hidden_details(test):
                 programs = describe_programs(test.programs, for_instructor=True)
+                raised = f"{test.failure.traceback}\n" if test.failure is not None else ""
                 tests.append(_hidden_entry(
-                    f"{test.name} (hidden from students)",
-                    f"{test.failure.traceback}\n{programs}",
+                    f"{test.name} (hidden from students)", f"{raised}{programs}",
                 ))
         return replace(model, tests=tuple(tests))
 
@@ -162,9 +162,7 @@ class GradescopeEmitter(Emitter[GradescopeModel, GSResults]):
                     status=test.status,
                     visibility=test.visibility,
                     output=shorten(
-                        failure_text(test.failure, test.programs)
-                        if test.output is None else test.output,
-                        MAX_TEXT,
+                        result_text(test) if test.output is None else test.output, MAX_TEXT,
                     ),
                 )
                 for test in model.tests
@@ -202,7 +200,7 @@ def _hidden_entry(name: str, output: str) -> GradescopeTestResult:
 
 def _has_hidden_details(test: GradescopeTestResult) -> bool:
     """Whether the test failed and its student isn't told everything about why."""
-    return test.failure is not None and any(run.hide_details for run in test.programs)
+    return test.status is Status.FAILED and any(run.hide_details for run in test.programs)
 
 
 def _plain(points: float) -> str:

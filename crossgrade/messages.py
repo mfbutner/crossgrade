@@ -3,7 +3,14 @@
 from collections.abc import Iterable
 
 from crossgrade.errors import StudentProgramError
-from crossgrade.result import Failure, Fault, ProgramRun, UngradableReason
+from crossgrade.result import (
+    Failure,
+    Fault,
+    ProgramRun,
+    Status,
+    TestCaseResult,
+    UngradableReason,
+)
 
 _NO_GRADE = "No grade was produced. Any 0 shown here is not a grade."
 
@@ -64,17 +71,24 @@ def instructor_report(reason: UngradableReason, tests_run: int) -> str:
     )
 
 
-def failure_text(failure: Failure | None, programs: Iterable[ProgramRun]) -> str:
-    """What the student sees on a test: why it failed and how their programs ran."""
-    if failure is None:
-        return ""
-    text = failure_message(failure)
-    described = describe_programs(programs, already_shown=failure.message)
-    return f"{text}\n\n{described}" if described else text
+def result_text(test: TestCaseResult) -> str:
+    """What the student sees on a test, including how their programs ran if it failed."""
+    message = result_message(test)
+    if test.status is not Status.FAILED:
+        return message
+    described = describe_programs(
+        test.programs, already_shown=test.failure.message if test.failure is not None else "",
+    )
+    return "\n\n".join(text for text in (message, described) if text)
 
 
-def failure_message(failure: Failure) -> str:
-    """Why a test failed, without the student programs it ran."""
+def result_message(test: TestCaseResult) -> str:
+    """The test's own message and why it failed, without the student programs it ran."""
+    failure = _failure_message(test.failure) if test.failure is not None else ""
+    return "\n\n".join(text for text in (test.message, failure) if text)
+
+
+def _failure_message(failure: Failure) -> str:
     if failure.student_traceback:
         return f"{failure.student_traceback}{failure.exception_type}: {failure.message}"
     if failure.exception_type == "AssertionError":

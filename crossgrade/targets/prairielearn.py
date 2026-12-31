@@ -10,8 +10,8 @@ from crossgrade.emit import Emitter
 from crossgrade.errors import CrossgradeError, is_number
 from crossgrade.messages import (
     MAX_TEXT,
-    failure_message,
     instructor_report,
+    result_message,
     shorten,
     submission_problem,
 )
@@ -162,17 +162,17 @@ def _sum(points: Iterable[float | None]) -> float | None:
 
 
 def _test(test: TestResultWithPoints, *, graded: bool) -> PLTest:
-    failure = test.failure
+    already_shown = test.failure.message if test.failure is not None else ""
     return PLTest(
         name=test.name,
         status=test.status,
         score=test.score if graded else None,
         points=test.points,
         max_points=test.max_points,
-        message=shorten(failure_message(failure), MAX_TEXT) if failure is not None else None,
+        message=shorten(result_message(test), MAX_TEXT) or None,
         program_runs=(
-            tuple(_program_run(run, failure.message) for run in test.own_programs) or None
-            if failure is not None else None
+            tuple(_program_run(run, already_shown) for run in test.own_programs) or None
+            if test.status is Status.FAILED else None
         ),
     )
 

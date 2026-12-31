@@ -179,7 +179,6 @@ class TestBug(CrossgradeTestCase):
     ("with self.subTest(i=1): self.assertTrue(False)", "subTest"),
     ("self.skipTest('later')", "later"),
     ("raise unittest.SkipTest('later')", "later"),
-    ("self.cur_test.score = 0.5", "cur_test"),
 ])
 def test_unsupported_features_stop_the_run(grade: Grade, body: str, message: str) -> None:
     outcome = grade(f"""

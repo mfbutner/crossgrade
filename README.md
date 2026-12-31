@@ -93,9 +93,9 @@ Some advice:
 
 ### What the student sees
 
-A failed test shows its message, then each student program the test ran: the command, added variables, stdin, stdout, stderr and how it ended. Student programs its class ran in `setUpClass` come first. Each text past 10,000 characters is shortened, and so is a test's whole output, or the message above the tests, past 20,000.
+A failed test shows the message you set, if any, and why it failed. Then it shows each student program the test ran: the command, added variables, stdin, stdout, stderr and how it ended. Student programs its class ran in `setUpClass` come first. Each text past 10,000 characters is shortened, and so is a test's whole output, or the message above the tests, past 20,000.
 
-`hide_details=True` leaves only how the student program ended. Your test still gets the full result. On PrairieLearn, you see the rest on the manual grading page. On Gradescope, if the test fails, a hidden entry worth 0 points comes right after it, with the details and the traceback. Only you can see it. Gradescope then shows the student "-" as their autograder score until you publish grades, so a message above the tests tells them the score, unless you hid a test yourself. The option doesn't change your own assertion messages, and `assertEqual(result.stdout, expected)` shows both values.
+`hide_details=True` leaves only how the student program ended. Your test still gets the full result. On PrairieLearn, you see the rest on the manual grading page. On Gradescope, if the test fails, a hidden entry worth 0 points comes right after it, with the details and any traceback. Only you can see it. Gradescope then shows the student "-" as their autograder score until you publish grades, so a message above the tests tells them the score, unless you hid a test yourself. The option doesn't change your own assertion messages, and `assertEqual(result.stdout, expected)` shows both values.
 
 ### Known limits
 
@@ -109,6 +109,47 @@ A failed test shows its message, then each student program the test ran: the com
 - If you forget `hide_details=True`, that test's input is revealed.
 - In a pipe, the exit code is the last command's. If `./main` crashes in `./main | sort`, the exit code is 0 and only stderr shows the crash. `hide_details=True` hides that from the student.
 - Crossgrade limits only time and output, not memory, processes or disk space.
+
+## Give partial credit
+
+A test can set two values on `self.cur_test`:
+
+- `score` is the fraction of the test's weight that the student earned, from 0.0 to 1.0.
+- `message` is plain text for the student. They see it whether or not the test passes, above any failure message, and `hide_details` doesn't hide it.
+
+```python
+from crossgrade import CrossgradeTestCase
+
+class TestDouble(CrossgradeTestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.compile_student_program("g++ -g -fsanitize=address *.cpp -o main", shell=True)
+
+    def test_doubles(self):
+        numbers = [0, 1, 21, -4, 1000]
+        correct = 0
+        for number in numbers:
+            result = self.run_student_program("./main", stdin=f"{number}\n", timeout=2)
+            if result.exit_code == 0 and result.stdout.split() == [str(2 * number)]:
+                correct += 1
+            self.cur_test.score = correct / len(numbers)
+            self.cur_test.message = f"{correct} of {len(numbers)} numbers were doubled correctly."
+```
+
+Set the score after checking the work it is for, because a score that was set stands even if the test fails later. Above, a student program that never stops on the fourth number ends the test, and the student keeps what the first three earned.
+
+| How the test ends | You set a score | You didn't |
+|---|---|---|
+| It passes | Your score | 1.0 |
+| An assertion fails | Your score | 0.0 |
+| The student's code raises, runs too long or doesn't compile | Your score | 0.0 |
+| A mistake in the test | The run stops without a grade | The run stops without a grade |
+
+A test that earns less than 1.0 is shown as failed, with the student programs it ran, even if nothing raised. So is one that sets 1.0 and then fails an assertion, though it keeps the 1.0.
+
+You can also add to a score, as in `self.cur_test.score += 0.1`. It starts at 0.0, and a rounding error of up to 0.000000001 past either end is accepted. Any other score outside the range, a message that isn't text, or a misspelled name stops the run at that line.
+
+`self.cur_test` is new for each test and lasts from `setUp` to the last cleanup. It can't be used in `setUpClass`. On PrairieLearn a passed test starts closed, so a student has to open it to read the message.
 
 ## What a failure does
 
@@ -131,7 +172,7 @@ Three cases need care:
 - **A failure in `setUp` or `setUpClass` stops the run**, even a failed assertion. A failed assertion there is treated as your mistake, even if it checks a student program.
 - **`except Exception` in a test also catches Crossgrade's own errors.** Put `except (UngradableError, CrossgradeError): raise` before it.
 
-`subTest`, skipped tests, expected failures and partial credit aren't supported yet. Using one stops the run.
+`subTest`, skipped tests and expected failures aren't supported yet. Using one stops the run.
 
 ## Run it locally
 

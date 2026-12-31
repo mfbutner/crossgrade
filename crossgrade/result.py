@@ -91,7 +91,11 @@ class TestCaseResult:
     score: float
     """The fraction of this test's weight that was earned."""
     status: Status
+    """`FAILED` if the test earned less than all of its weight, even if nothing raised."""
+    message: str = ""
+    """What the test itself told the student, in plain text."""
     failure: Failure | None = None
+    """What the test raised. A failed test may have raised nothing."""
     class_programs: tuple[ProgramRun, ...] = ()
     """The student programs run just before this test's class, almost always in its `setUpClass`.
     One that `setUpModule` ran counts too, because unittest doesn't tell them apart."""
