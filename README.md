@@ -127,7 +127,7 @@ self.assert_output(result, "42")
 self.assertEqual(result.exit_code, 0)
 ```
 
-If the test ends as failed, even with partial credit, the student sees the expected output under the student program it belongs to. A passed test never shows it. When one result is compared more than once, only the first comparison that didn't match is shown. So if you accept several answers, compare with the one you prefer first:
+If the test ends as failed, even with partial credit, the student sees the expected output under the student program it belongs to. On PrairieLearn they also see a [diff](#diffs). A passed test never shows either. When one result is compared more than once, only the first comparison that didn't match is shown. So if you accept several answers, compare with the one you prefer first:
 
 ```python
 self.assertTrue(
@@ -149,7 +149,28 @@ except StudentProgramError as error:
 self.assert_output(result, expected)
 ```
 
-To hide the answer, pass `hide_expected=True` to either method. The student still sees their own output, and is told that the expected output is hidden. Running the student program with `hide_details=True` hides both. You see what was hidden in the same places as [other hidden details](#what-the-student-sees).
+To hide the answer, pass `hide_expected=True` to either method. The student still sees their own output, and is told that the expected output is hidden. The diff is hidden too. Running the student program with `hide_details=True` hides all of these. You see what was hidden in the same places as [other hidden details](#what-the-student-sees).
+
+### Diffs
+
+On PrairieLearn, a diff puts the expected output beside the student's and highlights the characters that made it wrong. Spacing, and words that only moved to another line, aren't highlighted. Gradescope doesn't show diffs yet.
+
+**Tell your students that only words are compared.** The diff marks every space and tab with a symbol, so they could think that spacing matters.
+
+Crossgrade computes diffs after all the tests, and they never change a score. Because a student's output can make one slow, their time is limited. Change the limits, in seconds, in `projections.py`:
+
+```python
+PROJECTIONS = prairielearn_standard(diff_seconds=2, total_diff_seconds=10)
+```
+
+| Limit | Default | What happens when it runs out |
+|---|---|---|
+| `diff_seconds`, for each diff | 2 | Words it hasn't finished comparing are highlighted whole, and the diff says it is approximate. |
+| `total_diff_seconds`, for all of them | 10 | A note replaces each remaining diff. The expected output is still shown. |
+
+This time counts toward PrairieLearn's `timeout` for the whole job, which is 30 seconds by default. The default limits leave about 20 seconds for your tests and for writing the results. If you raise them, raise [`timeout`](#set-up-prairielearn) too. `gradescope_standard` takes the same two arguments.
+
+All the diffs in one run can have 60,000 lines and pieces of lines together, which is the most the page shows. Past that, the rest is left out, with a note.
 
 ## Give partial credit
 
@@ -330,7 +351,7 @@ Then, in your PrairieLearn course:
 "externalGradingOptions": {"image": "ghcr.io/you/your-grader:v1", "timeout": 120}
 ```
 
-**Set `timeout` above the worst case.** It is PrairieLearn's limit for the whole job, 30 seconds by default and 600 at most. If it runs out, the student loses the result of every test. Crossgrade's own limits are for each student program, 10 seconds or 60 to compile, and three programs that never stop would use up the default. Lower them with `self.run_student_program("./main", timeout=2)`.
+**Set `timeout` above the worst case.** It is PrairieLearn's limit for the whole job, 30 seconds by default and 600 at most. If it runs out, the student loses the result of every test. Crossgrade's own limits are for each student program, 10 seconds or 60 to compile, and three programs that never stop would use up the default. Lower them with `self.run_student_program("./main", timeout=2)`. [Diffs](#diffs) can take 10 seconds more.
 
 To show points as well as a percentage, add `platforms/prairielearn/projections.py`. This never changes the grade.
 

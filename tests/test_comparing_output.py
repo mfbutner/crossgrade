@@ -214,8 +214,10 @@ def test_prairielearn_shows_that_mismatch_apart_from_the_group(
     assert "expected_output" not in run
     first, second, third = group["tests"]
     command = "python3 student.py"
-    assert first["program_runs"] == [{"command": command, "expected_output": "WANTED_A"}]
-    assert second["program_runs"] == [{"command": command, "expected_output": "WANTED_B"}]
+    for test, expected in ((first, "WANTED_A"), (second, "WANTED_B")):
+        (run,) = test["program_runs"]
+        assert run.pop("diff")["lines"]
+        assert run == {"command": command, "expected_output": expected}
     assert "program_runs" not in third
 
 

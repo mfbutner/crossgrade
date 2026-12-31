@@ -5,7 +5,9 @@ description = "Run an instructor's test suite against a submission and report to
 readme = "README.md"
 requires-python = ">=3.14"
 license = { file = "LICENSE" }
-dependencies = []
+dependencies = [
+    "diff-match-patch>=20241021",
+]
 
 [dependency-groups]
 dev = [

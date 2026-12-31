@@ -15,13 +15,15 @@ from crossgrade.messages import (
     shorten,
     submission_problem,
 )
-from crossgrade.projection.common import denominate, sum_weighted
+from crossgrade.projection.common import add_diffs, denominate, sum_weighted
 from crossgrade.projection.models import PointsModel, TestResultWithPoints
 from crossgrade.projection.projection_set import ProjectionSet
 from crossgrade.projection.transform import start
-from crossgrade.result import Fault, ProgramRun, Status, UngradableReason
+from crossgrade.result import DiffLine, Fault, ProgramRun, Status, UngradableReason
 from crossgrade.targets.prairielearn_results import (
     Hidden,
+    PLDiff,
+    PLDiffLine,
     PLProgramRun,
     PLResults,
     PLTest,
@@ -37,13 +39,17 @@ class PrairieLearnModel(PointsModel):
 
 
 def prairielearn_standard(
-    *, max_points: float | None = None,
+    *, max_points: float | None = None, diff_seconds: float = 2, total_diff_seconds: float = 10,
 ) -> ProjectionSet[PrairieLearnModel]:
     """The usual PrairieLearn chains.
 
     `max_points` shows students points as well as a percentage. It never changes the grade.
+    `diff_seconds` limits the time spent on each diff, and `total_diff_seconds` on all of them.
     """
-    normal = start(PrairieLearnModel) | sum_weighted()
+    normal = (
+        start(PrairieLearnModel) | sum_weighted()
+        | add_diffs(diff_seconds=diff_seconds, total_diff_seconds=total_diff_seconds)
+    )
     return ProjectionSet(
         normal=normal if max_points is None else normal | denominate(max_points),
         ungradable=start(PrairieLearnModel),
@@ -196,6 +202,7 @@ def _program_run(run: ProgramRun, already_shown: str) -> PLProgramRun:
         stderr=output(run.stderr),
         explanation=run.ending,
         expected_output=_expected_output(run),
+        diff=_diff(run),
     )
 
 
@@ -205,6 +212,7 @@ def _comparison(run: ProgramRun) -> PLProgramRun:
     return PLProgramRun(
         command=Hidden(value=command) if run.hide_details else command,
         expected_output=_expected_output(run),
+        diff=_diff(run),
     )
 
 
@@ -213,6 +221,32 @@ def _expected_output(run: ProgramRun) -> str | Hidden | None:
         return None
     expected = run.mismatch.expected
     return Hidden(value=expected) if run.hides_expected else expected
+
+
+def _diff(run: ProgramRun) -> PLDiff | None:
+    if run.mismatch is None or run.mismatch.diff is None:
+        return None
+    diff = run.mismatch.diff
+    return PLDiff(
+        hidden=run.hides_expected or None,
+        approximate=diff.approximate or None,
+        note=diff.note or None,
+        lines=tuple(
+            {"expected": _diff_line(row.expected, "removed"),
+             "actual": _diff_line(row.actual, "added")}
+            for row in diff.rows
+        ),
+    )
+
+
+def _diff_line(line: DiffLine | None, change: str) -> PLDiffLine | None:
+    if line is None:
+        return None
+    return {
+        "number": line.number,
+        "pieces": [{change: piece.text} if piece.differs else piece.text
+                   for piece in line.pieces],
+    }
 
 
 def _command(run: ProgramRun) -> str:

@@ -1,10 +1,23 @@
 """Transforms that any platform's chain can use."""
 
 import math
+import time
 from dataclasses import replace
 
+from crossgrade.diffs import compute_diff
 from crossgrade.errors import CrossgradeError, is_number
 from crossgrade.projection.models import DataModel, PointsModel
+from crossgrade.result import Diff, ProgramRun, Status
+
+_SKIPPED = (
+    "The differences aren't shown, because finding them would have taken too long. This "
+    "doesn't affect your score."
+)
+
+MAX_DIFF_SIZE = 60_000
+"""The most lines and pieces in all of a run's diffs together. The PrairieLearn element shows no
+more than this on a page. Without a limit, short words can make a diff 25 times larger than the
+output, and writing the results can then take minutes."""
 
 
 class sum_weighted:
@@ -19,10 +32,7 @@ class denominate:
     """Convert the total and every test to points, out of `max_points`."""
 
     def __init__(self, max_points: float) -> None:
-        if not (is_number(max_points) and 0 < max_points < math.inf):
-            raise CrossgradeError(
-                f"max_points must be a positive number, not {max_points!r}."
-            )
+        _check_positive("max_points", max_points)
         self._max_points = max_points
 
     def __call__[T: PointsModel](self, model: T) -> T:
@@ -44,3 +54,48 @@ class denominate:
                 for test in model.tests
             ),
         )
+
+
+class add_diffs:
+    """Find where the output differs in every comparison that a failed test shows.
+
+    `diff_seconds` limits each diff, and `total_diff_seconds` all of them together. A diff
+    that runs out of time highlights too much, and one that can't start has only a note.
+    """
+
+    def __init__(self, *, diff_seconds: float = 2, total_diff_seconds: float = 10) -> None:
+        _check_positive("diff_seconds", diff_seconds)
+        _check_positive("total_diff_seconds", total_diff_seconds)
+        self._diff_seconds = diff_seconds
+        self._total_seconds = total_diff_seconds
+
+    def __call__[T: DataModel](self, model: T) -> T:
+        deadline = time.monotonic() + self._total_seconds
+        size_left = MAX_DIFF_SIZE
+
+        def with_diff(run: ProgramRun) -> ProgramRun:
+            nonlocal size_left
+            mismatch = run.mismatch
+            if mismatch is None:
+                return run
+            seconds = min(self._diff_seconds, deadline - time.monotonic())
+            if seconds > 0 and size_left > 0:
+                diff = compute_diff(mismatch.diff_expected, mismatch.diff_stdout,
+                                    seconds=seconds, max_size=size_left)
+                size_left -= diff.size
+            else:
+                diff = Diff(note=_SKIPPED)
+            return replace(run, mismatch=replace(mismatch, diff=diff))
+
+        return replace(model, tests=tuple(
+            replace(
+                test, class_programs=tuple(map(with_diff, test.class_programs)),
+                own_programs=tuple(map(with_diff, test.own_programs)),
+            ) if test.status is Status.FAILED else test
+            for test in model.tests
+        ))
+
+
+def _check_positive(name: str, value: object) -> None:
+    if not (is_number(value) and 0 < value < math.inf):
+        raise CrossgradeError(f"{name} must be a positive number, not {value!r}.")

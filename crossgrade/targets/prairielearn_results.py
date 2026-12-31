@@ -10,7 +10,7 @@ import lzma
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, replace
-from typing import Any
+from typing import Any, TypedDict
 
 from crossgrade.emit import EmitModel, to_json
 from crossgrade.errors import CrossgradeError
@@ -34,6 +34,21 @@ class Hidden:
     hidden: bool = True
 
 
+class PLDiffLine(TypedDict):
+    number: int
+    pieces: list[str | dict[str, str]]
+
+
+@dataclass(frozen=True, kw_only=True)
+class PLDiff:
+    lines: tuple[dict[str, PLDiffLine | None], ...]
+    """`None` means that a side has no matching line, so it is written and not left out."""
+    spacing_ignored: bool = True
+    approximate: bool | None = None
+    note: str | None = None
+    hidden: bool | None = None
+
+
 @dataclass(frozen=True, kw_only=True)
 class PLProgramRun:
     command: str | Hidden
@@ -42,6 +57,7 @@ class PLProgramRun:
     stderr: str | Hidden | None = None
     explanation: str | None = None
     expected_output: str | Hidden | None = None
+    diff: PLDiff | None = None
 
 
 @dataclass(frozen=True, kw_only=True)

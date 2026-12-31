@@ -13,7 +13,7 @@ from crossgrade.messages import (
     shorten,
     student_message,
 )
-from crossgrade.projection.common import denominate, sum_weighted
+from crossgrade.projection.common import add_diffs, denominate, sum_weighted
 from crossgrade.projection.models import PointsModel, TestResultWithPoints
 from crossgrade.projection.projection_set import ProjectionSet
 from crossgrade.projection.transform import start
@@ -127,15 +127,19 @@ class add_hidden_details:
         return replace(model, tests=tuple(tests))
 
 
-def gradescope_standard(*, max_points: float) -> ProjectionSet[GradescopeModel]:
+def gradescope_standard(
+    *, max_points: float, diff_seconds: float = 2, total_diff_seconds: float = 10,
+) -> ProjectionSet[GradescopeModel]:
     """The usual Gradescope chains.
 
     `max_points` must match the points set on the Gradescope assignment. Nothing
-    can check this, and a mismatch gives every student a wrong grade.
+    can check this, and a mismatch gives every student a wrong grade. `diff_seconds` limits
+    the time spent on each diff, and `total_diff_seconds` on all of them.
     """
     return ProjectionSet(
         normal=(
             start(GradescopeModel) | sum_weighted() | denominate(max_points)
+            | add_diffs(diff_seconds=diff_seconds, total_diff_seconds=total_diff_seconds)
             | tell_withheld_total() | add_hidden_details()
         ),
         ungradable=start(GradescopeModel) | gradescope_ungradable() | add_hidden_details(),

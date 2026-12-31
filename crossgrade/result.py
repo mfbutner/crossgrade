@@ -43,6 +43,51 @@ class ProgramResult:
         return self.stderr_bytes.decode(errors="replace")
 
 
+@dataclass(frozen=True, slots=True)
+class DiffPiece:
+    """Part of a line. There can be very many of these."""
+
+    text: str
+    differs: bool
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DiffLine:
+    number: int
+    """Its line number in the whole output."""
+    pieces: tuple[DiffPiece, ...]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DiffRow:
+    """Two lines to show side by side. One is `None` if the other has no matching line.
+
+    Only a piece that `differs` made the output wrong. Without one, the lines can still have
+    different spacing, or words that moved to another line.
+    """
+
+    expected: DiffLine | None
+    actual: DiffLine | None
+
+    @property
+    def size(self) -> int:
+        """How much there is to show: itself and each piece of its lines."""
+        return 1 + sum(len(line.pieces) for line in (self.expected, self.actual) if line)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Diff:
+    rows: tuple[DiffRow, ...] = ()
+    approximate: bool = False
+    """Whether it ran out of time, so more is marked as different than really is."""
+    note: str = ""
+    """Something the reader should know, such as why there are no rows."""
+
+    @property
+    def size(self) -> int:
+        return sum(row.size for row in self.rows)
+
+
 @dataclass(frozen=True, kw_only=True)
 class Mismatch:
     """A comparison that a student program's stdout failed.
@@ -58,6 +103,8 @@ class Mismatch:
     missing from its middle."""
     diff_stdout: str
     """The start of what the student program printed, for the same purpose."""
+    diff: Diff | None = None
+    """`None` until a step in the projection chain computes it."""
 
 
 @dataclass(frozen=True, kw_only=True)

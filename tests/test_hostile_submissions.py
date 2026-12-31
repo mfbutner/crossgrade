@@ -6,6 +6,7 @@ Each attack must fail and still get the grade it earned. Only a container has th
 
 import json
 import subprocess
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -152,6 +153,31 @@ class TestNoise(CrossgradeTestCase):
     outcome.assert_graded(50)
     assert "were too large, so only the first" in outcome.test("test_a")["message"]
     assert SECRET not in str(outcome.results)
+
+
+def test_the_largest_output_in_every_comparison_does_not_lose_the_grade(
+    grade_in_either: Grade,
+) -> None:
+    """Words of one character make a diff many times larger than the output it is of."""
+    student = "import sys\nsys.stdout.write(eval(sys.argv[1]))\n"
+    started = time.monotonic()
+    outcome = grade_in_either("""
+class TestHuge(CrossgradeTestCase):
+    def test_a(self):
+        for printed in ("'a ' * 5_000_000", "'a\\n' * 5_000_000", "'a b ' * 2_500_000",
+                        "'a' * 10_000_000", "'\\n' * 10_000_000"):
+            result = self.run_student_program(["python3", "student.py", printed])
+            self.does_out_match(result, "b a a " * 1_000_000)
+        self.cur_test.score = 0.5
+    def test_b(self): pass
+""", student=student)
+    # PrairieLearn's default limit, although this container shares the machine with others.
+    assert time.monotonic() - started < 30
+    outcome.assert_graded(75)
+    if "visibility" not in outcome.test("test_a"):
+        runs = outcome.test("test_a")["program_runs"]
+        assert len(runs) == 5
+        assert all("expected_output" in run and "diff" in run for run in runs)
 
 
 def test_starting_in_a_private_directory_is_refused(grade_in_either: Grade) -> None:
