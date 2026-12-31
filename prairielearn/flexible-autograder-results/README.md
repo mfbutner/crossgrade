@@ -113,7 +113,17 @@ The element displays a diff but doesn't compute it, because PrairieLearn gives a
 }
 ```
 
-A piece is text if it is on both sides. Otherwise it is `{"removed": text}` in `expected` or `{"added": text}` in `actual`. A side is `null` if it has no matching line. Set `approximate` if the diff ran out of time, and the page warns the student. The element collapses long unchanged parts. It shows at most 60,000 lines and pieces on one page, and says so if it leaves any out.
+A piece is text if it is on both sides. Otherwise it is `{"removed": text}` in `expected` or `{"added": text}` in `actual`. A side is `null` if it has no matching line. The element collapses long unchanged parts. It shows at most 60,000 lines and pieces on one page, and says so if it leaves any out.
+
+These fields of a diff are optional:
+
+| Field | What it is |
+|---|---|
+| `approximate` | `true` if the diff ran out of time. The page warns the student that it may mark too much. |
+| `spacing_ignored` | `true` if your grader ignores spacing. |
+| `note` | Plain text shown above the diff, such as "Lines 40 to 900 were left out." With a note, `lines` can be empty or missing, so you can say why there is no diff. |
+
+Normally a row counts as a change if its two sides differ at all, even only in spacing, or if one side is `null`. With `spacing_ignored`, a row counts only if it has a `removed` or `added` piece. The element doesn't compare the text itself, so your grader must mark every difference that matters. It can leave a word unmarked if it only moved to another line. Spaces and tabs still appear as symbols.
 
 ### Formatted text
 
@@ -260,7 +270,7 @@ Unlike in ordinary mustache, a field is never taken from an enclosing object. If
 | Test, test group | `is_group`, `number`, `passed`, `failed`, `points` (such as `3/5`), `points_hidden`, `has_content`, `open` |
 | Program run | `number`, `single`, `has_content`, `collapsible`, `open` |
 | Image | `number` |
-| Diff | `rows` (table rows, for `{{{view.rows}}}`), `changes` (how many), `cut_short` |
+| Diff | `rows` (table rows, for `{{{view.rows}}}`), `changes` (how many), `cut_short`, `show_table` (false if there is a note and no lines) |
 
 Each of these except the whole run also has `removed`, which is true if its contents were hidden from this reader.
 
