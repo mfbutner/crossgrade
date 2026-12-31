@@ -6,13 +6,12 @@ Each attack must fail and still get the grade it earned. Only a container has th
 
 import json
 import subprocess
-import time
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
-from conftest import Files, Grade, Outcome, docker_run, make_grade, write_course
+from conftest import Files, Grade, Outcome, PrairieLearnOutcome, docker_run, make_grade, write_course
 
 pytestmark = pytest.mark.docker
 
@@ -156,33 +155,49 @@ class TestNoise(CrossgradeTestCase):
 
 
 def test_the_largest_output_in_every_comparison_does_not_lose_the_grade(
-    grade_in_either: Grade,
+    grade_in_either: Grade, tmp_path: Path,
 ) -> None:
     """Words of one character make a diff many times larger than the output it is of."""
     student = "import sys\nsys.stdout.write(eval(sys.argv[1]))\n"
-    started = time.monotonic()
-    outcome = grade_in_either("""
+    outcome = grade_in_either(f"""
+import time
+print(f"STARTED {{time.time()}} END")
 class TestHuge(CrossgradeTestCase):
-    def test_a(self):
+    def test_a(self):  # {SECRET}
         for printed in ("'a ' * 5_000_000", "'a\\n' * 5_000_000", "'a b ' * 2_500_000",
                         "'a' * 10_000_000", "'\\n' * 10_000_000"):
             result = self.run_student_program(["python3", "student.py", printed])
             self.does_out_match(result, "b a a " * 1_000_000)
+        hidden = self.run_student_program(["python3", "student.py", "'x ' * 5_000_000"])
+        self.does_out_match(hidden, "{SECRET} " * 500_000, hide_expected=True)
         self.cur_test.score = 0.5
     def test_b(self): pass
 """, student=student)
-    # PrairieLearn's default limit, although this container shares the machine with others.
-    assert time.monotonic() - started < 30
+    # PrairieLearn's default limit. Docker can take many seconds to start a container when other
+    # tests are starting theirs, so this begins when Crossgrade loads the tests.
+    started = float(outcome.stdout.partition("STARTED ")[2].partition(" END")[0])
+    finished = (tmp_path / "root/results/results.json").stat().st_mtime
+    assert 0 < finished - started < 30
     outcome.assert_graded(75)
-    if "visibility" not in outcome.test("test_a"):
-        runs = outcome.test("test_a")["program_runs"]
+    test = outcome.test("test_a")
+    if isinstance(outcome, PrairieLearnOutcome):
+        *runs, hidden = test["program_runs"]
         assert len(runs) == 5
         assert all("expected_output" in run and "diff" in run for run in runs)
+        for secret in (hidden.pop("expected_output"), hidden.pop("diff")):
+            assert secret["hidden"] is True
+            assert SECRET in str(secret)
+        assert SECRET not in str(outcome.written)
     else:
-        test = outcome.test("test_a")
         assert test["output_format"] == "html"
         assert test["output"].count("\nexpected output:\n") == 5
         assert len(test["output"]) <= 90_000
+        hidden = outcome.test("test_a (hidden from students)")
+        assert hidden["visibility"] == "hidden"
+        assert SECRET in hidden["output"]
+        assert len(hidden["output"]) <= 90_000
+        outcome.tests.remove(hidden)
+        assert SECRET not in str(outcome.results)
 
 
 def test_starting_in_a_private_directory_is_refused(grade_in_either: Grade) -> None:

@@ -10,6 +10,9 @@ from typing import Any, override
 import pytest
 
 from conftest import Grade, Outcome, make_grade
+from crossgrade.messages import Block
+from crossgrade.result import Diff, DiffLine, DiffPiece, DiffRow
+from crossgrade.targets.gradescope_html import write_blocks
 from test_comparing_output import ECHO, HIDING, compare, secrets
 
 type Json = dict[str, Any]
@@ -337,6 +340,33 @@ class TestMany(CrossgradeTestCase):
     assert "1 | [w]0 | 1 | 0" in page.rows
     assert "1 | [w]149 | 1 | 149" not in page.rows
     assert page.text.rstrip().endswith("This doesn't affect your score.")
+
+
+@pytest.mark.parametrize(("count", "left_out"), [(40, False), (41, True)])
+def test_40_student_programs_are_shown_with_their_diffs(
+    grade_locally_on_gradescope: Grade, count: int, left_out: bool,
+) -> None:
+    outcome = grade_locally_on_gradescope(f"""
+class TestMany(CrossgradeTestCase):
+    def test_a(self):
+        for number in range({count}):
+            self.does_out_match(self.run_student_program(f"echo {{number}}"), "x")
+        self.cur_test.score = 0.5
+""")
+    outcome.assert_graded(50)
+    page = page_of(outcome.test("test_a"))
+    assert page.text.count("Command: echo ") == 40
+    assert ("[... 1 student programs left out ...]" in page.text) is left_out
+
+
+@pytest.mark.parametrize(("room", "output_format"), [(2_000, "html"), (1_999, "text")])
+def test_a_diff_needs_room_for_2000_characters(room: int, output_format: str) -> None:
+    line = DiffLine(number=1, pieces=(DiffPiece("a" * 5_000, differs=True),))
+    diff = Diff(rows=(DiffRow(expected=line, actual=line),), expected_lines=1, actual_lines=1)
+    output = write_blocks([Block(parts=("message",), diff=diff)], diff_room=room)
+    assert output.format == output_format
+    assert output.diff_size <= room
+    assert (SKIPPED in output.text) is (output_format == "text")
 
 
 def test_long_text_everywhere_in_many_comparisons_still_fits(
