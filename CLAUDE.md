@@ -18,7 +18,7 @@
 
 ## Before pushing
 
-- Run `scripts/check`. It takes about two minutes and needs Docker.
+- Run `scripts/check`. It needs Docker. Allow 10 minutes.
 - If the change touches `crossgrade/isolation.py`, `crossgrade/adapters/`, or anything a student can see, run the `mattpocock-skills:code-review` skill on it too.
 
 ## Agent skills
