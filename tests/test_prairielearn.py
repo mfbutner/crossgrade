@@ -19,7 +19,7 @@ from conftest import (
 from crossgrade.emit import to_json
 from crossgrade.targets import prairielearn_results
 from crossgrade.targets.prairielearn_results import (
-    PLProgramRun, PLResults, PLTest, to_bytes,
+    PLDiff, PLProgramRun, PLResults, PLTest, to_bytes,
 )
 from test_results_element import text
 
@@ -591,7 +591,10 @@ def test_running_out_of_time_still_gives_results_that_fit(
     def run() -> PLProgramRun:
         noise = "".join(random.choices(string.ascii_letters + string.digits, k=9000))
         return PLProgramRun(
-            command="./main", stdin="", stdout=noise, stderr="", explanation="exited")
+            command="./main", stdin="", stdout=noise, stderr="", explanation="exited",
+            expected_output="x",
+            diff=PLDiff(lines=({"expected": None,
+                                "actual": {"number": 1, "pieces": [{"added": noise}]}},)))
 
     runs = tuple(run() for _ in range(200 // tests))
     written = to_bytes(PLResults(score=0.5, tests=tuple(

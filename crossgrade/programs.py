@@ -6,8 +6,9 @@ import weakref
 from collections.abc import Iterable
 from dataclasses import replace
 
-from crossgrade.comparison import same_words
+from crossgrade.comparison import first_difference
 from crossgrade.errors import CrossgradeError, StudentProgramError
+from crossgrade.excerpt import shorten_for_diff
 from crossgrade.isolation import Execution, Isolation, Request
 from crossgrade.log import InstructorLog
 from crossgrade.messages import describe_programs, shorten
@@ -15,8 +16,9 @@ from crossgrade.result import Mismatch, ProgramResult, ProgramRun
 
 MAX_OUTPUT = 10_000_000
 _MAX_SHOWN = 10_000
-_MAX_COMPARED = 200_000
-"""Characters of each side kept for a diff."""
+MAX_HELD = 4_000_000
+"""The most characters kept for all the diffs together, until the tests have finished. This is
+enough for 10 of the longest ones, and there is time for about 5."""
 
 
 class ProgramRunner:
@@ -41,6 +43,8 @@ class ProgramRunner:
         # The running test's first mismatch for each student program, by the run's `id`. Two
         # runs can be equal, so only their identity tells them apart.
         self._mismatches: dict[int, tuple[ProgramRun, Mismatch]] = {}
+        # Characters kept for diffs, including the running test's.
+        self._held = 0
 
     def start_run(self, test_classes: Iterable[type[unittest.TestCase]]) -> None:
         for test_class in test_classes:
@@ -85,6 +89,8 @@ class ProgramRunner:
         """
         self._in_test = False
         if passed:
+            self._held -= sum(mismatch.comparison.size for _, mismatch in self._mismatches.values()
+                              if mismatch.comparison is not None)
             self._mismatches = {}
         return self._programs_of_test()
 
@@ -144,12 +150,18 @@ class ProgramRunner:
         run = self._run_of(result)
         _check_text(expected)
         stdout = result.stdout
-        if same_words(stdout, expected):
+        difference = first_difference(expected, stdout)
+        if difference is None:
             return True
         if self._in_test and id(run) not in self._mismatches:
+            comparison = shorten_for_diff(expected, stdout, difference)
+            if self._held + comparison.size > MAX_HELD:
+                comparison = None
+            else:
+                self._held += comparison.size
             self._mismatches[id(run)] = (run, Mismatch(
                 expected=_shorten(expected), hide_expected=bool(hide_expected),
-                diff_expected=expected[:_MAX_COMPARED], diff_stdout=stdout[:_MAX_COMPARED],
+                comparison=comparison,
             ))
         return False
 

@@ -170,7 +170,15 @@ PROJECTIONS = prairielearn_standard(diff_seconds=2, total_diff_seconds=10)
 
 This time counts toward PrairieLearn's `timeout` for the whole job, which is 30 seconds by default. The default limits leave about 20 seconds for your tests and for writing the results. If you raise them, raise [`timeout`](#set-up-prairielearn) too. `gradescope_standard` takes the same two arguments.
 
-All the diffs in one run can have 60,000 lines and pieces of lines together, which is the most the page shows. Past that, the rest is left out, with a note.
+Their length is limited too, and you can't change these limits. They never affect whether output matches, which Crossgrade decides from all of it.
+
+| Limit | What happens past it |
+|---|---|
+| 2,000 lines or 200,000 characters of each output, for each diff | The diff keeps everything through the first difference, then as much after it as fits. If there is too much before the difference, the middle of that is left out. |
+| 4,000,000 characters, for all of them | A note replaces each remaining diff. The expected output is still shown. This is enough for 10 of the longest diffs. |
+| 60,000 lines and pieces of lines, for all of them | The diff that reaches the limit is shortened in the same way, and a note replaces the rest. A page shows no more than this. |
+
+A shortened diff has a note that says which lines are missing. Its line numbers are those of the whole output.
 
 ## Give partial credit
 
@@ -361,7 +369,7 @@ from crossgrade import prairielearn_standard
 PROJECTIONS = prairielearn_standard(max_points=20)
 ```
 
-A results file that is too large for PrairieLearn is compressed. If that isn't enough, the largest outputs are left out, with a note. Scores never are. Shrinking the results can take about 10 seconds of the job's time.
+A results file that is too large for PrairieLearn is compressed. If that isn't enough, notes replace the largest [diffs](#diffs) first, and then other output, starting with the test that has the most. Names and scores are never left out. Shrinking the results can take about 10 seconds of the job's time.
 
 ### Read the question's data
 

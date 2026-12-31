@@ -249,33 +249,288 @@ def test_a_diff_there_is_no_time_for_is_replaced_by_a_note(
     assert page.count("This comparison is approximate") == 1
 
 
+# Length
+
+
+def lines(diff: Json, side: str) -> list[Json]:
+    return [row[side] for row in diff["lines"] if row[side] is not None]
+
+
+def content(line: Json) -> str:
+    pieces: list[str | dict[str, str]] = line["pieces"]
+    return "".join(piece if isinstance(piece, str) else next(iter(piece.values()))
+                   for piece in pieces)
+
+
+def long_diff(grade: GradePrairieLearn, expected: str, printed: str) -> Json:
+    """The diff of two outputs, given as code because they can have millions of characters."""
+    outcome = grade(f"""
+class TestLong(CrossgradeTestCase):
+    def test_a(self):
+        result = self.run_student_program(["python3", "student.py", {printed!r}])
+        self.assert_output(result, {expected})
+""", student="import sys\nsys.stdout.write(eval(sys.argv[1]))\n")
+    outcome.assert_graded(0)
+    (diff,) = diffs(outcome)
+    return diff
+
+
+TOO_LONG = "This comparison is too long to show all of it."
+
+
+def left_out(lines: str) -> str:
+    return (f"{TOO_LONG} Left out of the expected output: {lines}. "
+            f"Left out of your program's output: {lines}.")
+
+
+def same_but(line: int, count: int, text: str = "a") -> tuple[str, str]:
+    """Code for two outputs of `count` lines that differ only on one."""
+    every = f"{text!r} + '\\n'"
+    return (f"({every}) * {count}",
+            f"({every}) * {line - 1} + 'WRONG\\n' + ({every}) * {count - line}")
+
+
+@pytest.mark.parametrize(("count", "line", "missing", "shown"), [
+    pytest.param(2_000, 3, "", 2_000, id="most-lines-early"),
+    pytest.param(2_000, 2_000, "", 2_000, id="most-lines-late"),
+    pytest.param(2_001, 3, "line 2,001", 2_000, id="too-many-lines-early"),
+    pytest.param(2_001, 2_000, "line 2,001", 2_000, id="too-many-lines-last-that-fits"),
+    pytest.param(2_001, 2_001, "line 1,000", 2_000, id="too-many-lines-late"),
+    # Half is for the difference and what follows it, and a quarter for the beginning.
+    pytest.param(10_000, 5_000, "lines 501 to 4,499 and lines 6,000 to 10,000", 2_000,
+                 id="past-the-limit"),
+])
+def test_a_diff_covers_2000_lines_around_the_first_difference(
+    grade_prairielearn_locally: GradePrairieLearn, count: int, line: int, missing: str, shown: int,
+) -> None:
+    diff = long_diff(grade_prairielearn_locally, *same_but(line, count))
+    assert diff.get("note") == (left_out(missing) if missing else None)
+    assert len(diff["lines"]) == shown
+    assert [row for row in marked(diff) if "[" in row] == [f"{line}:[a] | {line}:[WRONG]"]
+
+
+@pytest.mark.parametrize(("line", "extra", "missing"), [
+    pytest.param(2, "", "", id="most-characters-early"),
+    pytest.param(200, "", "", id="most-characters-late"),
+    pytest.param(2, "z", "line 201", id="too-many-characters-early"),
+    pytest.param(201, "z", "line 100", id="too-many-characters-late"),
+])
+def test_a_diff_covers_200000_characters(
+    grade_prairielearn_locally: GradePrairieLearn, line: int, extra: str, missing: str,
+) -> None:
+    """Each output has 200 lines of 1,000 characters, and perhaps one more character."""
+    def output(word: str) -> str:
+        lines = [f"('a' * 999 + '\\n') * {line - 1}"]
+        if line <= 200:
+            lines += [f"{word!r} * 999 + '\\n'", f"('a' * 999 + '\\n') * {200 - line}", repr(extra)]
+        else:
+            lines.append(repr(word))
+        return " + ".join(lines)
+
+    diff = long_diff(grade_prairielearn_locally, output("b"), output("c"))
+    assert diff.get("note") == (left_out(missing) if missing else None)
+    assert len(diff["lines"]) == 200
+    (wrong,) = [row for row in marked(diff) if "[b" in row]
+    assert wrong.startswith(f"{line}:")
+
+
+@pytest.mark.parametrize(("before", "after", "gaps"), [
+    pytest.param(0, 199_999, [], id="longest-early"),
+    pytest.param(199_999, 0, [], id="longest-late"),
+    pytest.param(0, 200_000, ["1"], id="too-long-early"),
+    pytest.param(200_000, 0, ["1,001"], id="too-long-late"),
+    pytest.param(3_000_000, 3_000_000, ["2,900,000", "2,900,001"], id="past-the-limit"),
+])
+@pytest.mark.parametrize("words", [False, True], ids=["one-word", "many-words"])
+def test_a_line_that_is_too_long_keeps_its_first_difference(
+    grade_prairielearn_locally: GradePrairieLearn, before: int, after: int, gaps: list[str],
+    words: bool,
+) -> None:
+    def output(wrong: str) -> str:
+        if not words:
+            return f"'a' * {before} + {wrong!r} + 'a' * {after}"
+        return f"('aaa ' * {before // 4 + 1})[-{before}:] * {before > 0} + {wrong!r} + " \
+               f"(' aaa' * {after // 4 + 1})[:{after}]"
+
+    diff = long_diff(grade_prairielearn_locally, output("b"), output("c"))
+    (row,) = diff["lines"]
+    for side, change, wrong in (("expected", "removed", "b"), ("actual", "added", "c")):
+        assert row[side]["number"] == 1
+        pieces: list[str | dict[str, str]] = row[side]["pieces"]
+        highlighted = "".join(piece[change] for piece in pieces
+                              if not isinstance(piece, str))
+        assert wrong in highlighted
+        shown = content(row[side])
+        assert shown.count("characters left out") == len(gaps)
+        assert len(shown) <= 200_000 + 50 * len(gaps)
+        assert len(shown) >= min(before + after + 1, 190_000)
+        assert "a" in shown.partition("[...")[0] or not before
+        # The unchanged part isn't highlighted, although it can be too long to compare.
+        if words:
+            assert highlighted == wrong
+    assert diff.get("note") == (left_out("part of line 1") if gaps else None)
+
+
+def test_lines_with_different_spacing_are_still_matched_after_a_cut(
+    grade_prairielearn_locally: GradePrairieLearn,
+) -> None:
+    """The two sides are cut in different places, and nothing correct is highlighted."""
+    diff = long_diff(
+        grade_prairielearn_locally,
+        "''.join(f'{i} x\\n' for i in range(9000))",
+        "''.join(f'{i}  x\\n\\n' for i in range(9000)).replace('5000 ', '5oo0 ')",
+    )
+    assert [row for row in marked(diff) if "[" in row] == [
+        "5001:5[00]0 x | 10001:5[oo]0  x"]
+    assert "Left out of the expected output: lines " in diff["note"]
+    assert "Left out of your program's output: lines " in diff["note"]
+    for row in diff["lines"]:
+        if row["expected"] and row["actual"] and content(row["actual"]):
+            assert row["actual"]["number"] == 2 * row["expected"]["number"] - 1
+
+
+# Memory
+
+
+def test_the_text_kept_for_diffs_is_limited(grade_prairielearn_locally: GradePrairieLearn) -> None:
+    """Whole, these outputs would take 480 MB. 10 comparisons of 400,000 characters are kept."""
+    outcome = grade_prairielearn_locally("""
+import gc, tracemalloc
+class TestMany(CrossgradeTestCase):
+    def check(self):
+        for number in range(12):
+            result = self.run_student_program(["python3", "student.py", str(number)])
+            assert not self.does_out_match(result, "a" * 9_999_000 + "b")
+    def test_a_passes(self):
+        self.check()
+    def test_b(self):
+        tracemalloc.start()
+        self.check()
+        gc.collect()
+        held = tracemalloc.get_traced_memory()[0]
+        tracemalloc.stop()
+        assert held < 6_000_000, held
+        self.cur_test.score = 0.5
+""", student="import sys\nsys.stdout.write('a' * 9_999_000 + 'c' + sys.argv[1])\n",
+        course=projections("prairielearn", "diff_seconds=9, total_diff_seconds=30"))
+    outcome.assert_graded(75)
+    runs = outcome.test("test_b")["program_runs"]
+    assert len(runs) == 12
+    assert all(run["expected_output"] for run in runs)
+    assert [bool(run["diff"]["lines"]) for run in runs] == [True] * 10 + [False] * 2
+    for run in runs[10:]:
+        assert "too long" in run["diff"]["note"]
+        assert "doesn't affect your score" in run["diff"]["note"]
+
+
 # Size
 
 
 def test_diffs_together_are_no_larger_than_a_page_can_show(
     grade_prairielearn_locally: GradePrairieLearn,
 ) -> None:
-    """Each of these rows counts as 3: itself and the two pieces in it."""
+    """Each full row counts as 15: itself and 7 pieces on each side. 60,000 fit."""
     outcome = grade_prairielearn_locally("""
 class TestSizes(CrossgradeTestCase):
     def check(self, *sizes):
         for size in sizes:
-            result = self.run_student_program("python3 student.py", stdin="a\\n" * size)
-            self.does_out_match(result, "b\\n" * size)
+            result = self.run_student_program("python3 student.py", stdin="a a a a\\n" * size)
+            self.does_out_match(result, "b b b b\\n" * size)
         self.cur_test.score = 0.5
-    def test_a(self): self.check(5_000, 15_000)
+    def test_a(self): self.check(2_000, 2_000)
     def test_b(self): self.check(1)
 """, student=ECHO)
     outcome.assert_graded(50)
-    fits, last, left_out = diffs(outcome)
-    assert [len(diff["lines"]) for diff in (fits, last, left_out)] == [5_000, 15_000, 0]
+    fits, last, skipped = diffs(outcome)
+    assert [len(diff["lines"]) for diff in (fits, last, skipped)] == [2_000, 2_000, 0]
     assert "note" not in fits and "note" not in last
-    assert "too long" in left_out["note"]
+    assert "too long" in skipped["note"]
 
 
-def test_a_diff_that_is_too_large_keeps_its_beginning(
+def test_a_diff_with_too_many_pieces_keeps_its_first_difference(
     grade_prairielearn_locally: GradePrairieLearn,
 ) -> None:
-    diff = diff_of(grade_prairielearn_locally, "b\n" * 20_001, "a\n" * 20_001)
-    assert len(diff["lines"]) == 20_000
-    assert diff["note"] == "This comparison is too long to show all of it."
+    """Each row has 101 pieces on each side, so only 295 of the 1,000 fit."""
+    expected, printed = "'b ' * 50 + '\\n'", "'a ' * 50 + '\\n'"
+    diff = long_diff(grade_prairielearn_locally,
+                     f"'same\\n' * 500 + ({expected}) * 1000", f"'same\\n' * 500 + ({printed}) * 1000")
+    numbers = [line["number"] for line in lines(diff, "actual")]
+    assert numbers == list(range(1, len(numbers) + 1))
+    assert 501 < len(numbers) < 1_500
+    assert diff["note"] == left_out(f"lines {len(numbers) + 1:,} to 1,500")
+
+
+def test_one_line_with_too_many_pieces_keeps_its_first_difference(
+    grade_prairielearn_locally: GradePrairieLearn,
+) -> None:
+    diff = long_diff(grade_prairielearn_locally, "'same ' * 100 + 'b ' * 50_000",
+                     "'same ' * 100 + 'a ' * 50_000")
+    (row,) = diff["lines"]
+    assert row["actual"]["pieces"][:2] == ["same " * 100, {"added": "a"}]
+    assert row["expected"]["pieces"][:2] == ["same " * 100, {"removed": "b"}]
+    assert len(row["actual"]["pieces"]) > 10_000
+    assert "characters left out ...]" in row["actual"]["pieces"][-1]
+    assert diff["note"] == left_out("part of line 1")
+
+
+NOISE = """
+import random
+import sys
+random.seed(sys.argv[1])
+print("".join(random.choices("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+                             k=int(sys.argv[2]))))
+"""
+NOISY = """
+class TestNoise(CrossgradeTestCase):
+    def check(self, *sizes):
+        for size in sizes:
+            result = self.run_student_program(["python3", "student.py", f"{self.id()}{size}", str(size)])
+            self.does_out_match(result, "WANTED")
+        self.cur_test.score = 0.5
+"""
+
+
+@pytest.mark.docker
+def test_results_that_are_too_large_lose_their_largest_diffs_first(
+    grade_prairielearn_locally: GradePrairieLearn, results_element: ResultsElement,
+    tmp_path: Path,
+) -> None:
+    outcome = grade_prairielearn_locally(NOISY + """
+    def test_a(self): self.check(150_001, 20_000, 150_002)
+    def test_b(self): self.check(*range(120_000, 120_008))
+    def test_c(self): pass
+""", student=NOISE)
+    outcome.assert_graded(200 / 3)
+    assert (tmp_path / "root/results/results.json").stat().st_size <= 1_000_000
+    first, second, third = outcome.tests
+    assert [test["name"] for test in outcome.tests] == ["test_a", "test_b", "test_c"]
+    assert [bool(run["diff"]["lines"]) for run in first["program_runs"]] == [False, True, False]
+    kept = [bool(run["diff"]["lines"]) for run in second["program_runs"]]
+    assert 0 < sum(kept) < 8
+    for diff in diffs(outcome):
+        assert diff["lines"] or "too large, so the differences were left out" in diff["note"]
+    # Nothing else was removed.
+    assert all(run["stdout"] and run["expected_output"] == "WANTED"
+               for test in (first, second) for run in test["program_runs"])
+    assert "message" not in first and third["status"] == "passed"
+    assert "the differences were left out" in text(results_element.render(outcome.written))
+
+
+@pytest.mark.docker
+def test_other_output_is_left_out_only_after_every_diff(
+    grade_prairielearn_locally: GradePrairieLearn, results_element: ResultsElement,
+    tmp_path: Path,
+) -> None:
+    outcome = grade_prairielearn_locally(NOISY + """
+    def test_a(self): self.check(*range(9_900, 9_970))
+    def test_b(self): self.check(*range(9_900, 9_960))
+    def test_c(self): self.check(9_900)
+""", student=NOISE)
+    outcome.assert_graded(50)
+    assert (tmp_path / "root/results/results.json").stat().st_size <= 1_000_000
+    assert [test["score"] for test in outcome.tests] == [0.5] * 3
+    first, second, third = outcome.tests
+    assert "left out" in first["message"] and "program_runs" not in first
+    assert len(second["program_runs"]) == 60 and len(third["program_runs"]) == 1
+    assert all(diff["lines"] == [] and diff["note"] for diff in diffs(outcome))
+    assert "test_a" in text(results_element.render(outcome.written))

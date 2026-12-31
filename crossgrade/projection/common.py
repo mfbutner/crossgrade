@@ -9,8 +9,12 @@ from crossgrade.errors import CrossgradeError, is_number
 from crossgrade.projection.models import DataModel, PointsModel
 from crossgrade.result import Diff, ProgramRun, Status
 
-_SKIPPED = (
+_NO_TIME = (
     "The differences aren't shown, because finding them would have taken too long. This "
+    "doesn't affect your score."
+)
+NO_ROOM = (
+    "The differences aren't shown, because all the comparisons together are too long. This "
     "doesn't affect your score."
 )
 
@@ -18,6 +22,8 @@ MAX_DIFF_SIZE = 60_000
 """The most lines and pieces in all of a run's diffs together. The PrairieLearn element shows no
 more than this on a page. Without a limit, short words can make a diff 25 times larger than the
 output, and writing the results can then take minutes."""
+_SMALLEST_DIFF = 100
+"""With less room than this, a diff would show too little to be useful."""
 
 
 class sum_weighted:
@@ -79,12 +85,13 @@ class add_diffs:
             if mismatch is None:
                 return run
             seconds = min(self._diff_seconds, deadline - time.monotonic())
-            if seconds > 0 and size_left > 0:
-                diff = compute_diff(mismatch.diff_expected, mismatch.diff_stdout,
-                                    seconds=seconds, max_size=size_left)
-                size_left -= diff.size
+            if mismatch.comparison is None or size_left < _SMALLEST_DIFF:
+                diff = Diff(note=NO_ROOM)
+            elif seconds <= 0:
+                diff = Diff(note=_NO_TIME)
             else:
-                diff = Diff(note=_SKIPPED)
+                diff = compute_diff(mismatch.comparison, seconds=seconds, max_size=size_left)
+                size_left -= diff.size
             return replace(run, mismatch=replace(mismatch, diff=diff))
 
         return replace(model, tests=tuple(

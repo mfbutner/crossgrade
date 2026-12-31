@@ -24,6 +24,9 @@ MAX_SEARCH_SECONDS = 5
 seconds by default, and a student's output decides how slow this is."""
 
 _LEFT_OUT = "The results were too large, so the output that belongs here was left out."
+_DIFF_LEFT_OUT = (
+    "The results were too large, so the differences were left out. This doesn't affect your score."
+)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -97,13 +100,19 @@ def to_bytes(results: PLResults) -> bytes:
     whole = _encode(results)
     if whole is not None:
         return whole
+    deadline = time.monotonic() + MAX_SEARCH_SECONDS
+    diffs = _largest_diffs_first(results)
+    without_diffs = _cut_least(
+        len(diffs), lambda count: _remove_diffs(results, diffs[:count]), deadline)
+    if without_diffs is not None:
+        return without_diffs
+    results = _remove_diffs(results, diffs)
     outputs = {
         place: test for place, test in _places(results)
         if test.message is not None or test.program_runs is not None
     }
     largest_first = sorted(outputs, key=lambda place: _size(outputs[place]), reverse=True)
     *others, smallest = largest_first or [()]
-    deadline = time.monotonic() + MAX_SEARCH_SECONDS
     without = {place: _replace_output(outputs[place], _LEFT_OUT) for place in others}
 
     # The last output isn't removed, because its beginning always fits.
@@ -127,6 +136,30 @@ def to_bytes(results: PLResults) -> bytes:
             "Use fewer tests, or shorter names."
         )
     return shortened
+
+
+def _largest_diffs_first(results: PLResults) -> list[tuple[_Place, int]]:
+    """Where each diff is: its test, and the position of its program run in that test."""
+    sizes = {
+        (place, index): len(json.dumps(run.diff.lines))
+        for place, test in _places(results)
+        for index, run in enumerate(test.program_runs or ())
+        if run.diff is not None and run.diff.lines
+    }
+    return sorted(sizes, key=sizes.__getitem__, reverse=True)
+
+
+def _remove_diffs(results: PLResults, diffs: list[tuple[_Place, int]]) -> PLResults:
+    """Put a note in place of each of these."""
+    chosen = set(diffs)
+    return _put(results, {
+        place: replace(test, program_runs=tuple(
+            replace(run, diff=replace(run.diff, lines=(), approximate=None, note=_DIFF_LEFT_OUT))
+            if run.diff is not None and (place, index) in chosen else run
+            for index, run in enumerate(test.program_runs)
+        ))
+        for place, test in _places(results) if test.program_runs is not None
+    })
 
 
 def _cut_least(

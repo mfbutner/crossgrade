@@ -49,6 +49,8 @@ class DiffPiece:
 
     text: str
     differs: bool
+    left_out: int = 0
+    """How many characters this stands for, if it isn't output but says that some is missing."""
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -81,11 +83,64 @@ class Diff:
     approximate: bool = False
     """Whether it ran out of time, so more is marked as different than really is."""
     note: str = ""
-    """Something the reader should know, such as why there are no rows."""
+    """Something the reader should know, such as why there are no rows, or which are missing."""
+    expected_lines: int = 0
+    actual_lines: int = 0
+    """How many lines each whole output has, whether or not they are all in `rows`."""
 
     @property
     def size(self) -> int:
         return sum(row.size for row in self.rows)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class LinePart:
+    text: str
+    first_word: int
+    """How many words the whole output has before the first one here, which can be incomplete."""
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class OutputLine:
+    number: int
+    parts: tuple[LinePart | int, ...]
+    """A number is how many characters were left out there."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class Excerpt:
+    """The lines of an output that a diff covers."""
+
+    lines: tuple[OutputLine, ...]
+    line_count: int
+    """How many lines the whole output has."""
+    more_words: bool
+    """Whether there are words after the last of these lines."""
+    differs_at: int
+    """How many characters are kept of the first word that differs, before the difference."""
+    cuts_word: bool
+    """Whether that word is incomplete."""
+    cuts_word_end: bool
+    """Whether its end is what is missing, or part of that."""
+
+    @property
+    def size(self) -> int:
+        return sum(len(part.text) for line in self.lines for part in line.parts
+                   if isinstance(part, LinePart))
+
+
+@dataclass(frozen=True, kw_only=True)
+class Comparison:
+    """What is needed to compute a diff, short enough to keep until all the tests finish."""
+
+    words_before: int
+    """How many words are the same before the first one that differs."""
+    expected: Excerpt
+    actual: Excerpt
+
+    @property
+    def size(self) -> int:
+        return self.expected.size + self.actual.size
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -98,11 +153,8 @@ class Mismatch:
     expected: str
     """The expected output, shortened for display like the run's `stdout`."""
     hide_expected: bool
-    diff_expected: str
-    """The start of the expected output, for computing a diff. Unlike `expected`, nothing is
-    missing from its middle."""
-    diff_stdout: str
-    """The start of what the student program printed, for the same purpose."""
+    comparison: Comparison | None
+    """`None` if there was no room to keep it, so there can't be a diff."""
     diff: Diff | None = None
     """`None` until a step in the projection chain computes it."""
 
