@@ -80,10 +80,10 @@ def test_a_bug_in_crossgrade_never_produces_a_grade(grade_anywhere: Grade) -> No
     ("-0.9e-9", 0), ("1 + 0.9e-9", 1), ("1 - 0.9e-9", 1), ("0.25", 0.25),
 ])
 def test_a_tiny_rounding_error_in_a_score_is_removed(
-    grade_anywhere: Grade, value: str, expected: float,
+    grade_locally: Grade, value: str, expected: float,
 ) -> None:
     outcome = grade_body(
-        grade_anywhere, f"self.cur_test.score = {value}",
+        grade_locally, f"self.cur_test.score = {value}",
         f"assert self.cur_test.score == {expected}, 'no'",
     )
     outcome.assert_graded(expected * 100)
@@ -95,15 +95,15 @@ def test_a_tiny_rounding_error_in_a_score_is_removed(
     "-1.1e-9", "1 + 1.1e-9", "7", "10 ** 400", "float('nan')", "float('inf')", "'0.5'", "None",
     "True",
 ])
-def test_an_impossible_score_stops_the_run_at_its_line(grade_anywhere: Grade, value: str) -> None:
+def test_an_impossible_score_stops_the_run_at_its_line(grade_locally: Grade, value: str) -> None:
     line = f"self.cur_test.score = {value}"
-    outcome = grade_body(grade_anywhere, line, "print('WENT ON')")
+    outcome = grade_body(grade_locally, line, "print('WENT ON')")
     outcome.assert_instructor_fault("cur_test.score", line)
     assert "WENT ON\n" not in outcome.stdout.splitlines(keepends=True)
 
 
-def test_a_score_can_be_added_up(grade_anywhere: Grade) -> None:
-    outcome = grade_anywhere("""
+def test_a_score_can_be_added_up(grade_locally: Grade) -> None:
+    outcome = grade_locally("""
 class TestSums(CrossgradeTestCase):
     @weight(0.5)
     def test_all(self):
@@ -125,13 +125,13 @@ class TestSums(CrossgradeTestCase):
     "self.cur_test.scroe = 0.5", "self.cur_test.scroe += 0.5", "self.cur_test = 0.5",
 ])
 def test_assigning_anything_else_stops_the_run_at_its_line(
-    grade_anywhere: Grade, line: str,
+    grade_locally: Grade, line: str,
 ) -> None:
-    grade_body(grade_anywhere, line).assert_instructor_fault(line)
+    grade_body(grade_locally, line).assert_instructor_fault(line)
 
 
-def test_cur_test_lasts_from_setup_to_the_last_cleanup_of_one_test(grade_anywhere: Grade) -> None:
-    outcome = grade_anywhere("""
+def test_cur_test_lasts_from_setup_to_the_last_cleanup_of_one_test(grade_locally: Grade) -> None:
+    outcome = grade_locally("""
 class TestStages(CrossgradeTestCase):
     def add(self, name):
         self.cur_test.score += 0.2
@@ -154,8 +154,8 @@ class TestUntouched(CrossgradeTestCase):
 
 
 @pytest.mark.parametrize("hook", ["setUpClass", "tearDownClass"])
-def test_cur_test_outside_a_test_is_explained(grade_anywhere: Grade, hook: str) -> None:
-    grade_anywhere(f"""
+def test_cur_test_outside_a_test_is_explained(grade_locally: Grade, hook: str) -> None:
+    grade_locally(f"""
 class TestOutside(CrossgradeTestCase):
     @classmethod
     def {hook}(cls): cls.cur_test.score = 0.5
@@ -173,10 +173,10 @@ class TestOutside(CrossgradeTestCase):
     ([CRASHES], 0, "ValueError: student bug"),
 ])
 def test_a_message_is_shown_exactly_and_before_any_failure(
-    grade_anywhere: Grade, lines: list[str], score: float, expected: str,
+    grade_locally: Grade, lines: list[str], score: float, expected: str,
 ) -> None:
     outcome = grade_body(
-        grade_anywhere, "self.cur_test.message = 'Try <stdio.h>'",
+        grade_locally, "self.cur_test.message = 'Try <stdio.h>'",
         "self.cur_test.message += ' & **more**'", *lines, student=STUDENT)
     outcome.assert_graded(score)
     output = outcome.test("test_a")["output"]
@@ -185,20 +185,20 @@ def test_a_message_is_shown_exactly_and_before_any_failure(
 
 
 @pytest.mark.parametrize("value", ["None", "7", "b'bytes'", "['a']"])
-def test_a_message_that_is_not_text_stops_the_run(grade_anywhere: Grade, value: str) -> None:
+def test_a_message_that_is_not_text_stops_the_run(grade_locally: Grade, value: str) -> None:
     line = f"self.cur_test.message = {value}"
-    grade_body(grade_anywhere, line).assert_instructor_fault("cur_test.message", line)
+    grade_body(grade_locally, line).assert_instructor_fault("cur_test.message", line)
 
 
 @pytest.mark.parametrize(("length", "is_cut"), [(20_000, False), (20_001, True)])
-def test_a_long_message_is_shortened(grade_anywhere: Grade, length: int, is_cut: bool) -> None:
-    outcome = grade_body(grade_anywhere, f"self.cur_test.message = 'x' * {length}")
+def test_a_long_message_is_shortened(grade_locally: Grade, length: int, is_cut: bool) -> None:
+    outcome = grade_body(grade_locally, f"self.cur_test.message = 'x' * {length}")
     assert ("left out" in outcome.test("test_a")["output"]) is is_cut
     assert "x" * length in outcome.stdout
 
 
-def test_the_log_has_the_message_of_a_test_that_stopped_the_run(grade_anywhere: Grade) -> None:
-    outcome = grade_body(grade_anywhere, "self.cur_test.message = '3 of ' + '5'", "{}['bug']")
+def test_the_log_has_the_message_of_a_test_that_stopped_the_run(grade_locally: Grade) -> None:
+    outcome = grade_body(grade_locally, "self.cur_test.message = '3 of ' + '5'", "{}['bug']")
     outcome.assert_instructor_fault("bug")
     assert "3 of 5" in outcome.stdout
     assert "3 of 5" not in str(outcome.results)

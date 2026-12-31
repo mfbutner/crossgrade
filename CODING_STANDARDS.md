@@ -18,3 +18,7 @@ Everything in a submission, and everything a student program writes, prints or n
 
 - **Trace every new piece of text to who sees it.** Tracebacks, test source, and anything `hide_details=True` covers go only in hidden entries and the instructor's log.
 - **Test with a secret.** Put a marker in the input, then assert that it is in the hidden entry and in nothing visible, including the run's top-level message.
+
+## Tests
+
+- **Run a test in the images only if the container could change its result.** Otherwise use a local fixture, such as `grade_locally`.

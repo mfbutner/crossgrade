@@ -2,7 +2,8 @@
 
 Every test that uses `grade` runs twice, once locally and once in the built
 Gradescope image, against the same expected results. `grade_prairielearn` does the same for
-PrairieLearn, and `grade_anywhere` runs all four.
+PrairieLearn, and `grade_anywhere` runs all four. `grade_locally` runs both platforms without
+the images, for what a container can't change.
 """
 
 import base64
@@ -355,6 +356,12 @@ def grade_anywhere(request: pytest.FixtureRequest, tmp_path: Path) -> Grade:
     if where == "docker":
         request.getfixturevalue("image" if platform == "gradescope" else "pl_image")
     return make_grade(where, tmp_path, platform)
+
+
+@pytest.fixture(params=["gradescope", "prairielearn"])
+def grade_locally(request: pytest.FixtureRequest, tmp_path: Path) -> Grade:
+    """For what is the same on every platform and doesn't depend on the container."""
+    return make_grade("local", tmp_path, request.param)
 
 
 class GradePrairieLearn(Protocol):
