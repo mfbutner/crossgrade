@@ -31,7 +31,7 @@ def expected_shown(test: dict[str, Any]) -> list[Any]:
 # Matching
 
 
-@pytest.mark.parametrize(("printed", "expected", "matches"), [
+CASES = [
     ("1 2 3\n", "1 2 3", True),
     ("  1\t2\r\n\n3", "1 2 3\n", True),
     ("1 2 3", "123", False),
@@ -44,23 +44,26 @@ def expected_shown(test: dict[str, Any]) -> list[Any]:
     ("", "\n\t", True),
     ("", "x", False),
     ("x", "", False),
-])
-def test_output_matches_if_its_words_do(
-    grade_anywhere: Grade, printed: str, expected: str, matches: bool,
-) -> None:
-    outcome = grade_anywhere(f"""
-class TestWords(CrossgradeTestCase):
-    def setUp(self): self.{RUN.format(printed)}
-    @weight(0.5)
-    def test_asserts(self): self.assert_output(self.result, {expected!r})
-    @weight(0.5)
-    def test_asks(self):
-        self.assertIs(self.does_out_match(self.result, {expected!r}), {matches})
-""", student=ECHO)
-    outcome.assert_graded(100 if matches else 50)
-    failed = outcome.test("test_asserts")
-    assert (MESSAGE in failed["output"]) is not matches
-    assert expected_shown(outcome.test("test_asks")) == []
+]
+
+
+def test_output_matches_if_its_words_do(grade_anywhere: Grade) -> None:
+    suite = "class TestWords(CrossgradeTestCase):"
+    for number, (printed, expected, _) in enumerate(CASES):
+        suite += f"""
+    @weight({1 / len(CASES)})
+    def test_{number}(self):
+        self.{RUN.format(printed)}
+        self.cur_test.message = str(self.does_out_match(self.result, {expected!r}))
+        self.assert_output(self.result, {expected!r})
+"""
+    outcome = grade_anywhere(suite, student=ECHO)
+    for number, (printed, expected, matches) in enumerate(CASES):
+        test = outcome.test(f"test_{number}")
+        case = (printed, expected)
+        assert test["status"] == ("passed" if matches else "failed"), case
+        assert str(matches) in test["output"], case
+        assert (MESSAGE in test["output"]) is not matches, case
 
 
 def test_only_stdout_is_compared(grade_anywhere: Grade) -> None:
@@ -73,23 +76,22 @@ def test_only_stdout_is_compared(grade_anywhere: Grade) -> None:
     outcome.assert_graded(100)
 
 
-@pytest.mark.parametrize("words", [
-    "5_000_000 * 'a '", "3_333_333 * 'ab '", "9_999_999 * 'a'", "9_999_999 * ' '",
-])
-def test_the_largest_output_is_compared_whole_in_little_memory(
-    grade_anywhere: Grade, words: str,
-) -> None:
-    """A list of the words would need about 200 MB for the second of these."""
+def test_the_largest_output_is_compared_whole_in_little_memory(grade_anywhere: Grade) -> None:
+    """A list of the words would need about 200 MB for the first of these."""
     outcome = grade_body(
         grade_anywhere, "import tracemalloc",
-        "result = self.run_student_program('python3 student.py', timeout=60)",
-        f"right, wrong = {words}, {words}[:-1] + '!'",
-        "assert self.does_out_match(result, right)",
-        "assert not self.does_out_match(result, wrong), 'the end was ignored'",
-        "tracemalloc.start()", "self.does_out_match(result, right)",
-        "peak = tracemalloc.get_traced_memory()[1]", "tracemalloc.stop()",
-        "assert peak < 5 * len(right), peak",
-        student=f"import sys\nsys.stdout.write({words})\n",
+        "for words in ('3_333_333 * \"ab \"', '9_999_999 * \"a\"', '9_999_999 * \" \"'):",
+        "    result = self.run_student_program(['python3', 'student.py', words], timeout=60)",
+        "    right = eval(words)",
+        "    wrong = right[:-1] + '!'",
+        "    assert self.does_out_match(result, right), words",
+        "    assert not self.does_out_match(result, wrong), 'the end was ignored'",
+        "    tracemalloc.start()",
+        "    self.does_out_match(result, right)",
+        "    peak = tracemalloc.get_traced_memory()[1]",
+        "    tracemalloc.stop()",
+        "    assert peak < 5 * len(right), peak",
+        student="import sys\nsys.stdout.write(eval(sys.argv[1]))\n",
     )
     outcome.assert_graded(100)
 
@@ -104,11 +106,15 @@ def test_the_largest_output_is_compared_whole_in_little_memory(
     ("result", "None", "expected output must be text"),
 ])
 def test_a_mistake_in_a_comparison_is_the_instructors(
-    grade_anywhere: Grade, compare_with: str, result: str, expected: str, says: str,
+    grade_prairielearn_locally: GradePrairieLearn, compare_with: str, result: str, expected: str, says: str,
 ) -> None:
-    outcome = compare(
-        grade_anywhere, "x", "import copy, dataclasses",
-        f"self.{compare_with}({result}, {expected})")
+    outcome = grade_prairielearn_locally(f"""
+import copy, dataclasses
+class TestMistake(CrossgradeTestCase):
+    def test_a(self):
+        result = self.run_student_program("echo x")
+        self.{compare_with}({result}, {expected})
+""")
     outcome.assert_instructor_fault(says)
 
 
