@@ -2347,8 +2347,9 @@ them.
 finished, by a step in the normal chain, so an ungradable run computes none. `Diff_Timeout` can't
 provide either limit alone. It applies to one call, and a diff makes one call for each changed pair
 of lines: 50 changed lines of 8,000 characters took about 100 seconds with it set to 2. The engine
-therefore gives each call only the time left. When a diff's time runs out, its remaining changed
-words are highlighted whole and it is marked approximate. When the total runs out, each remaining
+therefore gives each call only the time left. The other steps are fast, or stop at the same deadline.
+When a diff's time runs out, its remaining changed words are highlighted whole and it is marked
+approximate. So is one where more than 10,000 characters differ in one pair of words. When the total runs out, each remaining
 diff says that it was skipped.
 
 **A diff covers at most 2,000 lines or 200,000 characters per side.** Everything from the first line
@@ -2360,7 +2361,9 @@ long, its middle is cut. A note says what was left out. The match always uses th
 `diff_linesToChars` → `diff_main` → `diff_charsToLines`, with lines equal if their words are. Then
 `diff_main` runs on the words of each block of changed lines, taken together so that a word that
 only moved to another line isn't highlighted, and on the characters of each mismatched pair of
-words. So `received` and `recieved` differ only in the two places that show the transposition. Words
+words. A word can also move past a line that is the same on both sides, so if both sides then have
+the same word left over, all the words are matched again without regard to lines. Lines that are the
+same still go side by side. So `received` and `recieved` differ only in the two places that show the transposition. Words
 with little in common are highlighted whole. This is a structural requirement rather than a
 performance fallback, since the two are comparably fast. A flat character diff over whole texts
 produces changes that span line boundaries, which cannot be mapped onto a two-column, line-numbered

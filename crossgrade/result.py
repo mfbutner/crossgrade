@@ -87,7 +87,7 @@ class DiffRow:
 class Diff:
     rows: tuple[DiffRow, ...] = ()
     approximate: bool = False
-    """Whether it ran out of time, so more is marked as different than really is."""
+    """Whether it ran out of time or had a very long word, so that it may mark too much."""
     note: str = ""
     """Something the reader should know, such as why there are no rows, or which are missing."""
     expected_lines: int = 0

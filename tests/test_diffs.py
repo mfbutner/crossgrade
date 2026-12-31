@@ -1,7 +1,9 @@
 """What a diff highlights, who sees it, and that it can't cost a student their grade."""
 
 import json
+import random
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +12,11 @@ import pytest
 from conftest import (
     GradePrairieLearn, Outcome, Platform, ResultsElement, make_grade,
 )
+from crossgrade.comparison import first_difference
+from crossgrade.diffs import compute_diff
+from crossgrade.excerpt import shorten_for_diff
+from crossgrade.projection.common import MAX_DIFF_SIZE
+from crossgrade.result import Comparison, DiffPiece
 from test_comparing_output import ECHO, HIDING, compare, secrets, shared
 from test_results_element import text
 
@@ -70,6 +77,10 @@ class TestDiff(CrossgradeTestCase):
     # The two lines `a` are equal, but matching them would mark words that only moved.
     pytest.param("a b\na\nz", "a\nb a\ny",
                  ["1:a b | 1:a", "2:a | 2:b a", "3:[z] | 3:[y]"], id="moved-words-that-repeat"),
+    # Here the two lines `a` are matched, and words still move from one side of them to the other.
+    pytest.param("z\na b\na\nq", "y\na\nb a\nr",
+                 ["1:[z] | 1:[y]", "2:a b | -", "3:a | 2:a", "- | 3:b a", "4:[q] | 4:[r]"],
+                 id="words-moved-past-a-line-that-is-the-same"),
     pytest.param("title\n\nend\n", "\n\nend\n",
                  ["1:[title] | -", "2: | 1:", "- | 2:", "3:end | 3:end"], id="a-missing-line"),
     pytest.param("1\n2\n3\n4\n", "1\n3\n\n4\n5\n",
@@ -247,6 +258,54 @@ def test_a_diff_there_is_no_time_for_is_replaced_by_a_note(
     page = text(results_element.render(outcome.written))
     assert page.count("doesn't affect your score") == 2
     assert page.count("This comparison is approximate") == 1
+
+
+def comparison(expected: str, printed: str) -> Comparison:
+    difference = first_difference(expected, printed)
+    assert difference is not None
+    return shorten_for_diff(expected, printed, difference)
+
+
+def random_words(alphabet: Sequence[str], seed: int) -> str:
+    return " ".join(random.Random(seed).choices(alphabet, k=100_000))
+
+
+CHINESE = [chr(0x4e00 + i) for i in range(20_000)]
+
+
+@pytest.mark.parametrize(("expected", "printed"), [
+    pytest.param("a" * 2495 + "1", "ab" * 2495 + "2", id="word-that-is-slow-to-clean-up"),
+    pytest.param("abcd" * 1247 + "1", "abdc" * 1247 + "2", id="another-such-word"),
+    pytest.param(random_words("abcd", 1), random_words("abcd", 2), id="repeated-words"),
+    pytest.param(random_words(CHINESE, 1), random_words(CHINESE, 2), id="mostly-distinct-words"),
+])
+@pytest.mark.parametrize("seconds", [0.1, 1.2])
+def test_every_step_of_a_diff_stays_within_the_limit(
+    expected: str, printed: str, seconds: float,
+) -> None:
+    both = comparison(expected, printed)
+    # Other programs can slow this one down, so allow as long as similar work takes just now.
+    started = time.process_time()
+    pieces = [DiffPiece(str(number), differs=False) for number in range(1_600_000)]
+    allowed = time.process_time() - started
+    del pieces
+    started = time.process_time()
+    diff = compute_diff(both, seconds=seconds, max_size=MAX_DIFF_SIZE)
+    assert time.process_time() - started < seconds + allowed
+    assert diff.approximate
+    assert any(row.differs for row in diff.rows)
+
+
+@pytest.mark.parametrize(("length", "approximate"), [(10_000, False), (10_001, True)])
+def test_a_very_long_word_is_highlighted_whole(length: int, approximate: bool) -> None:
+    middle = "a" * (length - 2)
+    diff = compute_diff(comparison(f"1{middle}2", f"3{middle}4"),
+                        seconds=60, max_size=MAX_DIFF_SIZE)
+    (row,) = diff.rows
+    assert row.actual is not None
+    marked = [piece.text for piece in row.actual.pieces if piece.differs]
+    assert marked == ([f"3{middle}4"] if approximate else ["3", "4"])
+    assert diff.approximate is approximate
 
 
 # Length
@@ -445,6 +504,33 @@ class TestSizes(CrossgradeTestCase):
     assert [len(diff["lines"]) for diff in (fits, last, skipped)] == [2_000, 2_000, 0]
     assert "note" not in fits and "note" not in last
     assert "too long" in skipped["note"]
+
+
+@pytest.mark.parametrize(("last_lines", "is_shown"), [
+    pytest.param(("a a\n", "b\n"), True, id="100-left"),
+    pytest.param(("a\n" * 2, "b\n" * 2), False, id="99-left"),
+])
+def test_a_diff_needs_room_for_100_lines_and_pieces(
+    grade_prairielearn_locally: GradePrairieLearn, last_lines: tuple[str, str], is_shown: bool,
+) -> None:
+    """The first two diffs take 30,000 and 29,895, and then 5 or 6 for these last lines."""
+    printed, expected = last_lines
+    outcome = grade_prairielearn_locally(f"""
+class TestRoom(CrossgradeTestCase):
+    def test_a(self):
+        for count, printed, expected in (
+            (2_000, "", ""), (1_993, {printed!r}, {expected!r}), (0, "x", "y"),
+        ):
+            result = self.run_student_program(
+                "python3 student.py", stdin="a a a a\\n" * count + printed)
+            self.does_out_match(result, "b b b b\\n" * count + expected)
+        self.cur_test.score = 0.5
+""", student=ECHO, course=projections("prairielearn", "diff_seconds=30, total_diff_seconds=60"))
+    outcome.assert_graded(50)
+    first, second, third = diffs(outcome)
+    assert "note" not in first and "note" not in second
+    assert bool(third["lines"]) is is_shown
+    assert ("too long" in third.get("note", "")) is not is_shown
 
 
 def test_a_diff_with_too_many_pieces_keeps_its_first_difference(

@@ -165,7 +165,7 @@ PROJECTIONS = prairielearn_standard(diff_seconds=2, total_diff_seconds=10)
 
 | Limit | Default | What happens when it runs out |
 |---|---|---|
-| `diff_seconds`, for each diff | 2 | Words it hasn't finished comparing are highlighted whole, and the diff says it is approximate. |
+| `diff_seconds`, for each diff | 2 | Words it hasn't finished comparing are highlighted whole, and some that only moved may be too. The diff says it is approximate. |
 | `total_diff_seconds`, for all of them | 10 | A note replaces each remaining diff. The expected output is still shown. |
 
 This time counts toward PrairieLearn's `timeout` for the whole job, which is 30 seconds by default. The default limits leave about 20 seconds for your tests and for writing the results. If you raise them, raise [`timeout`](#set-up-prairielearn) too. `gradescope_standard` takes the same two arguments.
@@ -176,6 +176,7 @@ Their length is limited too, and you can't change these limits. They never affec
 |---|---|
 | 2,000 lines or 200,000 characters of each output, for each diff | The diff keeps everything through the first difference, then as much after it as fits. If there is too much before the difference, the middle of that is left out. |
 | 4,000,000 characters, for all of them | A note replaces each remaining diff. The expected output is still shown. This is enough for 10 of the longest diffs. |
+| 10,000 characters that differ in a pair of words, counted from the first to the last one | Everything between those two is highlighted, and the diff says it is approximate, however much time is left. |
 | 60,000 lines and pieces of lines, for all of them | The diff that reaches the limit is shortened in the same way, and a note replaces the rest. A page shows no more than this. |
 
 Gradescope cuts long output, so its limits are lower. They count characters of HTML, which takes several times more room than the text in it:

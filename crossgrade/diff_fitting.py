@@ -1,7 +1,9 @@
 """Leaves out rows of a finished diff until it is small enough to show."""
 
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable
 from dataclasses import replace
+from itertools import accumulate
 
 from crossgrade.excerpt import keep_around_difference
 from crossgrade.result import Diff, DiffLine, DiffPiece, DiffRow, Gap
@@ -68,43 +70,70 @@ def _listed(items: list[str]) -> str:
 
 def _cut_row(row: DiffRow, size_of: Callable[[DiffRow], int], limit: int) -> DiffRow:
     """Cut both lines until the row fits, or almost nothing is left."""
-    length = max(sum(len(piece.text) for piece in line.pieces)
-                 for line in (row.expected, row.actual) if line)
-    cut = row
-    while size_of(cut) > limit and length > 8:
-        length //= 2
-        cut = DiffRow(expected=row.expected and _cut_line(row.expected, length),
-                      actual=row.actual and _cut_line(row.actual, length))
+    expected, actual = row.expected and _LongLine(row.expected), row.actual and _LongLine(row.actual)
+    length = max(line.length for line in (expected, actual) if line)
+    cut, size = row, size_of(row)
+    while size > limit and length > 8:
+        # The size is about proportional to the length, so the first cut is usually enough.
+        length = min(length * limit // size, length * 9 // 10)
+        cut = DiffRow(expected=expected and expected.cut(length),
+                      actual=actual and actual.cut(length))
+        size = size_of(cut)
     return cut
 
 
-def _cut_line(line: DiffLine, length: int) -> DiffLine:
-    """Keep the line's beginning, what is just before its first difference, and what follows."""
-    difference = position = 0
-    for piece in line.pieces:
-        if piece.differs:
-            difference = position
-            break
-        position += len(piece.text)
-    ranges = ((0, length // 4), (max(difference - length // 4, length // 4),
-                                 difference + length // 2))
-    pieces: list[DiffPiece] = []
-    left_out = position = 0
-    for piece in line.pieces:
-        end = position + len(piece.text)
-        shown = position
-        for start, stop in ranges:
-            start, stop = max(start, position), min(stop, end)
-            if start >= stop or (piece.left_out and stop - start < len(piece.text)):
-                continue
-            left_out += start - shown
-            if left_out:
-                pieces.append(DiffPiece(str(Gap(left_out)), False, left_out))
-                left_out = 0
-            pieces.append(replace(piece, text=piece.text[start - position:stop - position]))
-            shown = stop
-        left_out += piece.left_out if piece.left_out and shown == position else end - shown
-        position = end
-    if left_out:
-        pieces.append(DiffPiece(str(Gap(left_out)), False, left_out))
-    return replace(line, pieces=tuple(pieces))
+class _LongLine:
+    """A line with the positions of its pieces, so that each cut only handles what it keeps."""
+
+    def __init__(self, line: DiffLine) -> None:
+        self._line = line
+        self._ends = [*accumulate(len(piece.text) for piece in line.pieces)]
+        self.length = self._ends[-1] if self._ends else 0
+        places = [*zip(line.pieces, [0, *self._ends], self._ends, strict=False)]
+        self._difference = next((start for piece, start, _ in places if piece.differs), 0)
+        self._markers = [(start, end, piece.left_out) for piece, start, end in places
+                         if piece.left_out]
+
+    def cut(self, length: int) -> DiffLine:
+        """Keep the beginning, what is just before the first difference, and what follows."""
+        start_end = min(length // 4, self.length)
+        resumes = max(self._difference - length // 4, start_end)
+        end = min(resumes + length - start_end, self.length)
+        for marker_start, marker_end, _ in self._markers:  # Leave out all of one, or none.
+            if marker_start < start_end < marker_end:
+                start_end = marker_start
+            if marker_start < resumes < marker_end:
+                resumes = marker_end
+            if marker_start < end < marker_end:
+                end = marker_start
+        end = max(end, resumes)
+        pieces = self._pieces(0, start_end)
+        left_out = self._left_out(start_end, resumes)
+        if resumes < end:
+            pieces += [*_marker(left_out), *self._pieces(resumes, end)]
+            left_out = 0
+        pieces += _marker(left_out + self._left_out(end, self.length))
+        return replace(self._line, pieces=tuple(pieces))
+
+    def _pieces(self, start: int, end: int) -> list[DiffPiece]:
+        """The pieces between two positions. The first and last can be parts of longer ones."""
+        if start >= end:
+            return []
+        first, last = bisect_right(self._ends, start), bisect_left(self._ends, end)
+        pieces = [*self._line.pieces[first:last + 1]]
+        too_long = self._ends[last] - end
+        pieces[-1] = replace(pieces[-1], text=pieces[-1].text[:len(pieces[-1].text) - too_long])
+        too_early = start - (self._ends[first - 1] if first else 0)
+        pieces[0] = replace(pieces[0], text=pieces[0].text[too_early:])
+        return pieces
+
+    def _left_out(self, start: int, end: int) -> int:
+        """How many characters of output are between two positions, or already missing there."""
+        return end - start + sum(
+            left_out - (marker_end - marker_start)
+            for marker_start, marker_end, left_out in self._markers
+            if start <= marker_start and marker_end <= end)
+
+
+def _marker(left_out: int) -> list[DiffPiece]:
+    return [DiffPiece(str(Gap(left_out)), False, left_out)] if left_out else []
