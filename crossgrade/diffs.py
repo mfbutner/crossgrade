@@ -5,8 +5,7 @@ A student decides what is compared, so all the slow work here stops at a deadlin
 
 import re
 import time
-from collections.abc import Callable, Hashable, Iterable, Iterator, Sequence
-from dataclasses import replace
+from collections.abc import Hashable, Iterable, Iterator, Sequence
 from itertools import groupby
 from typing import cast
 
@@ -14,7 +13,7 @@ from typing import cast
 from diff_match_patch import diff_match_patch  # pyright: ignore[reportMissingTypeStubs]
 
 from crossgrade.comparison import common_start
-from crossgrade.excerpt import keep_around_difference
+from crossgrade.diff_fitting import fit_diff
 from crossgrade.result import (
     Comparison,
     Diff,
@@ -22,13 +21,12 @@ from crossgrade.result import (
     DiffPiece,
     DiffRow,
     Excerpt,
+    Gap,
 )
 
 _MAX_WORD = 10_000
 """The most characters compared one by one in a word. Cleaning up the result can take time
 proportional to the square of this, and has no deadline."""
-
-_TOO_LONG = "This comparison is too long to show all of it."
 
 type _Span = tuple[int, int]
 type _Pair = tuple[int, int]
@@ -72,9 +70,9 @@ class _Output:
         for index, line in enumerate(excerpt.lines):
             text, first, gaps = "", len(self.words), list[tuple[int, int, int]]()
             for part in line.parts:
-                if isinstance(part, int):
-                    marker = _left_out(part)
-                    gaps.append((len(text), len(text) + len(marker), part))
+                if isinstance(part, Gap):
+                    marker = str(part)
+                    gaps.append((len(text), len(text) + len(marker), part.characters))
                     text += marker
                     continue
                 for number, match in enumerate(re.finditer(r"\S+", part.text), part.first_word):
@@ -110,10 +108,6 @@ class _Output:
         return DiffLine(number=self.excerpt.lines[index].number, pieces=tuple(pieces))
 
 
-def _left_out(characters: int) -> str:
-    return f"[... {characters:,} characters left out ...]"
-
-
 def compute_diff(comparison: Comparison, *, seconds: float, max_size: int) -> Diff:
     """Compare two outputs. One that takes too long is approximate: it highlights too much.
 
@@ -144,107 +138,6 @@ def compute_diff(comparison: Comparison, *, seconds: float, max_size: int) -> Di
         ),
         size_of=lambda row: row.size, limit=max_size,
     )
-
-
-def fit_diff(diff: Diff, *, size_of: Callable[[DiffRow], int], limit: int) -> Diff:
-    """Leave out rows until the sizes of the rest add up to at most `limit`.
-
-    The first difference is always kept, although its line may be cut. The note says which
-    lines are missing, including any that were missing before.
-    """
-    rows = diff.rows
-    sizes = {id(row): size_of(row) for row in rows}
-    if sum(sizes.values()) > limit:
-        first = next((i for i, row in enumerate(rows) if row.differs), 0)
-        difference = rows[first]
-        if sizes[id(difference)] > limit:
-            difference = _cut_row(difference, size_of, limit // 2)
-            sizes[id(difference)] = size_of(difference)
-        if sizes[id(difference)] > limit:
-            rows = ()
-        else:
-            kept = keep_around_difference(
-                rows[:first], reversed(rows[:first]), (difference, *rows[first + 1:]),
-                size_of=lambda row: (sizes[id(row)],), limits=(limit,),
-            )
-            rows = (*kept.start, *kept.nearby, *kept.rest)
-    missing = [
-        f"Left out of {name}: {_listed(lines)}."
-        for name, lines in (
-            ("the expected output",
-             _missing([row.expected for row in rows if row.expected], diff.expected_lines)),
-            ("your program's output",
-             _missing([row.actual for row in rows if row.actual], diff.actual_lines)),
-        ) if lines
-    ]
-    return replace(diff, rows=rows, note=" ".join([_TOO_LONG, *missing]) if missing else diff.note)
-
-
-def _missing(lines: list[DiffLine], count: int) -> list[str]:
-    """Which of an output's lines aren't all there."""
-    missing: list[str] = []
-    following = 1
-    for line in lines:
-        if line.number > following:
-            missing.append(_line_range(following, line.number - 1))
-        if any(piece.left_out for piece in line.pieces):
-            missing.append(f"part of line {line.number:,}")
-        following = line.number + 1
-    if following <= count:
-        missing.append(_line_range(following, count))
-    return missing
-
-
-def _line_range(first: int, last: int) -> str:
-    return f"line {first:,}" if first == last else f"lines {first:,} to {last:,}"
-
-
-def _listed(items: list[str]) -> str:
-    return " and ".join([", ".join(items[:-1]), items[-1]] if len(items) > 1 else items)
-
-
-def _cut_row(row: DiffRow, size_of: Callable[[DiffRow], int], limit: int) -> DiffRow:
-    """Cut both lines until the row fits, or almost nothing is left."""
-    length = max(sum(len(piece.text) for piece in line.pieces)
-                 for line in (row.expected, row.actual) if line)
-    cut = row
-    while size_of(cut) > limit and length > 8:
-        length //= 2
-        cut = DiffRow(expected=row.expected and _cut_line(row.expected, length),
-                      actual=row.actual and _cut_line(row.actual, length))
-    return cut
-
-
-def _cut_line(line: DiffLine, length: int) -> DiffLine:
-    """Keep the line's beginning, what is just before its first difference, and what follows."""
-    difference = position = 0
-    for piece in line.pieces:
-        if piece.differs:
-            difference = position
-            break
-        position += len(piece.text)
-    ranges = ((0, length // 4), (max(difference - length // 4, length // 4),
-                                 difference + length // 2))
-    pieces: list[DiffPiece] = []
-    left_out = position = 0
-    for piece in line.pieces:
-        end = position + len(piece.text)
-        shown = position
-        for start, stop in ranges:
-            start, stop = max(start, position), min(stop, end)
-            if start >= stop or (piece.left_out and stop - start < len(piece.text)):
-                continue
-            left_out += start - shown
-            if left_out:
-                pieces.append(DiffPiece(_left_out(left_out), False, left_out))
-                left_out = 0
-            pieces.append(replace(piece, text=piece.text[start - position:stop - position]))
-            shown = stop
-        left_out += piece.left_out if piece.left_out and shown == position else end - shown
-        position = end
-    if left_out:
-        pieces.append(DiffPiece(_left_out(left_out), False, left_out))
-    return replace(line, pieces=tuple(pieces))
 
 
 def _pair_words(

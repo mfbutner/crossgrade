@@ -8,6 +8,7 @@ from crossgrade.result import (
     Diff,
     Failure,
     Fault,
+    Gap,
     ProgramRun,
     Status,
     TestCaseResult,
@@ -75,7 +76,7 @@ def instructor_report(reason: UngradableReason, tests_run: int) -> str:
 
 
 @dataclass(frozen=True, kw_only=True)
-class Section:
+class Block:
     """Part of what is shown for a test: its message, or one student program."""
 
     parts: tuple[str, ...]
@@ -84,7 +85,7 @@ class Section:
     """Goes after `parts`. The reader may see all of it."""
 
 
-def result_sections(test: TestCaseResult, *, for_instructor: bool = False) -> list[Section]:
+def result_blocks(test: TestCaseResult, *, for_instructor: bool = False) -> list[Block]:
     """What to show for a test, including how its student programs ran if it failed.
 
     The instructor's copy hides nothing, and has the whole traceback instead of the message.
@@ -96,10 +97,10 @@ def result_sections(test: TestCaseResult, *, for_instructor: bool = False) -> li
     else:
         message = result_message(test)
         already_shown = failure.message if failure is not None else ""
-    sections = [Section(parts=(message,))] if message else []
+    blocks = [Block(parts=(message,))] if message else []
     if test.status is Status.FAILED:
-        sections += [
-            Section(
+        blocks += [
+            Block(
                 parts=tuple(_describe(run, already_shown, for_instructor)),
                 diff=run.mismatch.diff
                 if run.mismatch is not None and (for_instructor or not run.hides_expected)
@@ -107,7 +108,7 @@ def result_sections(test: TestCaseResult, *, for_instructor: bool = False) -> li
             )
             for run in test.programs
         ]
-    return sections
+    return blocks
 
 
 def result_message(test: TestCaseResult) -> str:
@@ -179,8 +180,7 @@ def shorten(text: str, limit: int) -> str:
     if len(text) <= limit:
         return text
     half = limit // 2
-    left_out = f"{len(text) - 2 * half:,}"
-    return f"{text[:half]}\n[... {left_out} characters left out ...]\n{text[len(text) - half:]}"
+    return f"{text[:half]}\n{Gap(len(text) - 2 * half)}\n{text[len(text) - half:]}"
 
 
 def _exception_text(name: str, message: str) -> str:

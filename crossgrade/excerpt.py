@@ -9,7 +9,7 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 
 from crossgrade.comparison import Difference, Side
-from crossgrade.result import Comparison, Excerpt, LinePart, OutputLine
+from crossgrade.result import Comparison, Excerpt, Gap, LinePart, OutputLine
 
 MAX_LINES = 2_000
 MAX_CHARACTERS = 200_000
@@ -173,14 +173,14 @@ def _end_between_words(text: str, start: int, end: int) -> tuple[int, bool]:
 
 def _lines(text: str, ranges: list[tuple[int, int, int]]) -> Iterator[OutputLine]:
     """The lines in each range of characters, which also has the number of its first word."""
-    parts: list[LinePart | int] = []
+    parts: list[LinePart | Gap] = []
     number, counted = 1, 0
     for index, (start, end, word) in enumerate(ranges):
         number += text.count("\n", counted, start)
         counted = start
         line_start = text.rfind("\n", 0, start) + 1
         if not parts and start > line_start:
-            parts.append(start - line_start)
+            parts.append(Gap(start - line_start))
         while start < end:
             newline = text.find("\n", start, end)
             stop = end if newline < 0 else newline
@@ -196,7 +196,7 @@ def _lines(text: str, ranges: list[tuple[int, int, int]]) -> Iterator[OutputLine
                     full_end -= 1
                 resumes = ranges[index + 1][0] if index + 1 < len(ranges) else full_end
                 if min(resumes, full_end) > end:
-                    parts.append(min(resumes, full_end) - end)
+                    parts.append(Gap(min(resumes, full_end) - end))
                 if index + 1 < len(ranges) and resumes <= full_end:
                     break  # The next range continues this line.
             yield OutputLine(number=number, parts=tuple(parts))

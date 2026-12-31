@@ -10,8 +10,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import groupby
 
-from crossgrade.diffs import fit_diff
-from crossgrade.messages import MAX_TEXT, Section, shorten
+from crossgrade.diff_fitting import fit_diff
+from crossgrade.messages import MAX_TEXT, Block, shorten
 from crossgrade.projection.common import NO_ROOM
 from crossgrade.result import Diff, DiffLine, DiffRow
 
@@ -23,7 +23,7 @@ MAX_ALL_DIFFS = 1_000_000
 of the results, so this is a guess."""
 _MAX_HTML_TEXT = 30_000
 """The most characters in an HTML test for everything except its diffs."""
-_MAX_SECTIONS = 40
+_MAX_BLOCKS = 40
 """The most messages and student programs in an HTML test. With more, each has too little room."""
 _SMALLEST_DIFF = 2_000
 """With less room than this, part of a diff would show too little to be useful."""
@@ -62,19 +62,19 @@ class TestOutput:
     """How many characters of `text` are diffs."""
 
 
-def write_sections(sections: Sequence[Section], *, diff_room: int) -> TestOutput:
+def write_blocks(blocks: Sequence[Block], *, diff_room: int) -> TestOutput:
     """Write what a test shows. It is plain text unless there is a diff to show.
 
     `diff_room` is how much of `MAX_ALL_DIFFS` is left. A diff there is no room for is replaced
     by a note.
     """
-    if any(section.diff is not None and section.diff.rows for section in sections):
-        output = _write_html(_keep_ends(sections), diff_room)
+    if any(block.diff is not None and block.diff.rows for block in blocks):
+        output = _write_html(_keep_ends(blocks), diff_room)
         if output is not None:
             return output
     text = "\n\n".join(
-        "\n".join(part for part in (*section.parts, _note_instead(section.diff)) if part)
-        for section in sections
+        "\n".join(part for part in (*block.parts, _note_instead(block.diff)) if part)
+        for block in blocks
     )
     return TestOutput(text=shorten(text, MAX_TEXT), format="text")
 
@@ -86,23 +86,23 @@ def _note_instead(diff: Diff | None) -> str:
     return NO_ROOM if diff.rows else diff.note
 
 
-def _keep_ends(sections: Sequence[Section]) -> list[Section]:
-    if len(sections) <= _MAX_SECTIONS:
-        return [*sections]
-    half = _MAX_SECTIONS // 2
-    left_out = len(sections) - 2 * half
-    marker = Section(parts=(f"[... {left_out:,} student programs left out ...]",))
-    return [*sections[:half], marker, *sections[-half:]]
+def _keep_ends(blocks: Sequence[Block]) -> list[Block]:
+    if len(blocks) <= _MAX_BLOCKS:
+        return [*blocks]
+    half = _MAX_BLOCKS // 2
+    left_out = len(blocks) - 2 * half
+    marker = Block(parts=(f"[... {left_out:,} student programs left out ...]",))
+    return [*blocks[:half], marker, *blocks[-half:]]
 
 
-def _write_html(sections: list[Section], diff_room: int) -> TestOutput | None:
+def _write_html(blocks: list[Block], diff_room: int) -> TestOutput | None:
     """`None` if there is no room for any of the diffs."""
     # Text first, since it has its own limit. The diffs can then use everything it didn't.
-    texts = _write_texts(sections)
-    notes = [_paragraph(_note_instead(section.diff)) if section.diff is not None else ""
-             for section in sections]
+    texts = _write_texts(blocks)
+    notes = [_paragraph(_note_instead(block.diff)) if block.diff is not None else ""
+             for block in blocks]
     left = MAX_HTML - sum(map(len, texts)) - sum(map(len, notes))
-    diffs = _write_diffs([section.diff for section in sections], min(left, diff_room))
+    diffs = _write_diffs([block.diff for block in blocks], min(left, diff_room))
     if not any(diffs):
         return None
     return TestOutput(
@@ -112,17 +112,17 @@ def _write_html(sections: list[Section], diff_room: int) -> TestOutput | None:
     )
 
 
-def _write_texts(sections: list[Section]) -> list[str]:
+def _write_texts(blocks: list[Block]) -> list[str]:
     tags = len(_element("pre", _TEXT, ""))
-    parts = [part for section in sections for part in section.parts]
-    room = _MAX_HTML_TEXT - tags * len(sections) - len(parts)  # Each part has a line break.
+    parts = [part for block in blocks for part in block.parts]
+    room = _MAX_HTML_TEXT - tags * len(blocks) - len(parts)  # Each part has a line break.
     # A part can have millions of characters. None gets more than `room`.
     shares = iter(_share([len(_escape(part[:room])) for part in parts], room))
     # Each part is shortened by itself, so that every output keeps the label above it.
     return [
         _element("pre", _TEXT, _escape("\n".join(
-            _shorten_to_fit(part, next(shares)) for part in section.parts)))
-        for section in sections
+            _shorten_to_fit(part, next(shares)) for part in block.parts)))
+        for block in blocks
     ]
 
 

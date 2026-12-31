@@ -9,7 +9,7 @@ from crossgrade.errors import CrossgradeError
 from crossgrade.messages import (
     MAX_TEXT,
     instructor_report,
-    result_sections,
+    result_blocks,
     shorten,
     student_message,
 )
@@ -18,7 +18,7 @@ from crossgrade.projection.models import PointsModel, TestResultWithPoints
 from crossgrade.projection.projection_set import ProjectionSet
 from crossgrade.projection.transform import start
 from crossgrade.result import Failure, ProgramRun, Status
-from crossgrade.targets.gradescope_html import MAX_ALL_DIFFS, write_sections
+from crossgrade.targets.gradescope_html import MAX_ALL_DIFFS, write_blocks
 
 VISIBLE = "visible"
 HIDDEN = "hidden"
@@ -171,8 +171,8 @@ def _tests(tests: Iterable[GradescopeTestResult]) -> list[GSTest]:
     diff_room = MAX_ALL_DIFFS
     for test in tests:
         if test.output is None:
-            output = write_sections(
-                result_sections(test, for_instructor=test.for_instructor), diff_room=diff_room)
+            output = write_blocks(
+                result_blocks(test, for_instructor=test.for_instructor), diff_room=diff_room)
             text, output_format = output.text, output.format
             diff_room -= output.diff_size
         else:

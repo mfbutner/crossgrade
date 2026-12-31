@@ -5365,7 +5365,8 @@ characters by removing the middle. A test's own assertion messages aren't affect
 
 Gradescope withholds the student's score while any test is hidden, so `tell_withheld_total()` puts
 the total, in points, in the run's message. It doesn't if the course hid a test itself. Each test's
-whole text and the run's message are limited to 20,000 characters.
+whole text and the run's message are limited to 20,000 characters. A Gradescope test with a diff is
+HTML instead, with up to 30,000 characters for everything except its diffs and 90,000 in all.
 
 A C++ segmentation fault usually prints nothing. Documentation should recommend compiling with
 `-g -fsanitize=address`, which names the line.

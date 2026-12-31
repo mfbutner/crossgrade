@@ -130,7 +130,7 @@ def test_a_diff_is_a_table_beside_the_other_output(grade_locally_on_gradescope: 
     assert "Prev" not in test["output"] and "<button" not in test["output"]
 
 
-def test_long_unchanged_sections_are_collapsed_in_line_with_the_rest(
+def test_long_unchanged_parts_are_collapsed_in_line_with_the_rest(
     grade_locally_on_gradescope: Grade,
 ) -> None:
     lines = [f"line {number}" for number in range(1, 31)]

@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
+from typing import override
 
 
 class Status(StrEnum):
@@ -98,6 +99,17 @@ class Diff:
         return sum(row.size for row in self.rows)
 
 
+@dataclass(frozen=True, slots=True)
+class Gap:
+    """Where output was left out. As text, it is what a person sees there."""
+
+    characters: int
+
+    @override
+    def __str__(self) -> str:
+        return f"[... {self.characters:,} characters left out ...]"
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class LinePart:
     text: str
@@ -108,8 +120,7 @@ class LinePart:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class OutputLine:
     number: int
-    parts: tuple[LinePart | int, ...]
-    """A number is how many characters were left out there."""
+    parts: tuple[LinePart | Gap, ...]
 
 
 @dataclass(frozen=True, kw_only=True)
