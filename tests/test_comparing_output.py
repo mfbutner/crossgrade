@@ -1,6 +1,8 @@
 """`assert_output` and `does_out_match`: which output matches, and who sees what was expected."""
 
 import json
+import re
+from html import unescape
 from typing import Any
 
 import pytest
@@ -24,7 +26,10 @@ def expected_shown(test: dict[str, Any]) -> list[Any]:
     if "visibility" not in test:
         return [run["expected_output"] for run in test.get("program_runs", ())
                 if "expected_output" in run]
-    blocks = test["output"].split("expected output:")[1:]
+    output: str = test["output"]
+    if test["output_format"] == "html":
+        output = "\n\n".join(map(unescape, re.findall(r"<pre[^>]*>(.*?)</pre>", output, re.DOTALL)))
+    blocks = output.split("expected output:")[1:]
     return [block.partition("\n\n--- ")[0].removeprefix("\n") for block in blocks]
 
 

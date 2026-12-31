@@ -1,5 +1,6 @@
 """Gradescope's models, chains and emitter."""
 
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from typing import override
 
@@ -7,9 +8,8 @@ from crossgrade.emit import EmitModel, Emitter
 from crossgrade.errors import CrossgradeError
 from crossgrade.messages import (
     MAX_TEXT,
-    describe_programs,
     instructor_report,
-    result_text,
+    result_sections,
     shorten,
     student_message,
 )
@@ -17,7 +17,8 @@ from crossgrade.projection.common import add_diffs, denominate, sum_weighted
 from crossgrade.projection.models import PointsModel, TestResultWithPoints
 from crossgrade.projection.projection_set import ProjectionSet
 from crossgrade.projection.transform import start
-from crossgrade.result import Status
+from crossgrade.result import Failure, ProgramRun, Status
+from crossgrade.targets.gradescope_html import MAX_ALL_DIFFS, write_sections
 
 VISIBLE = "visible"
 HIDDEN = "hidden"
@@ -27,7 +28,10 @@ HIDDEN = "hidden"
 class GradescopeTestResult(TestResultWithPoints):
     visibility: str = VISIBLE
     output: str | None = None
-    """Replaces the text normally built from `message`, `failure` and `programs`."""
+    """Replaces the text normally built from `message`, `failure` and `programs`. It is
+    always shown as plain text."""
+    for_instructor: bool = False
+    """Whether that text hides nothing. Only an entry students can't see may set this."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -44,6 +48,7 @@ class GSTest:
     status: str
     visibility: str
     output: str
+    output_format: str
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -70,7 +75,7 @@ class gradescope_ungradable:
             for test in model.tests
         )
         explanation = _hidden_entry(
-            "Why this run is ungradable", instructor_report(reason, len(completed)),
+            "Why this run is ungradable", output=instructor_report(reason, len(completed)),
         )
         return replace(
             model,
@@ -119,10 +124,9 @@ class add_hidden_details:
         for test in model.tests:
             tests.append(test)
             if _has_hidden_details(test):
-                programs = describe_programs(test.programs, for_instructor=True)
-                raised = f"{test.failure.traceback}\n" if test.failure is not None else ""
                 tests.append(_hidden_entry(
-                    f"{test.name} (hidden from students)", f"{raised}{programs}",
+                    f"{test.name} (hidden from students)", failure=test.failure,
+                    class_programs=test.class_programs, own_programs=test.own_programs,
                 ))
         return replace(model, tests=tuple(tests))
 
@@ -158,20 +162,31 @@ class GradescopeEmitter(Emitter[GradescopeModel, GSResults]):
             visibility=VISIBLE,
             # Stdout has full tracebacks, which can show the tests' source.
             stdout_visibility=HIDDEN,
-            tests=[
-                GSTest(
-                    name=test.name,
-                    score=_points(test.points, f"points on {test.name}"),
-                    max_score=_points(test.max_points, f"max_points on {test.name}"),
-                    status=test.status,
-                    visibility=test.visibility,
-                    output=shorten(
-                        result_text(test) if test.output is None else test.output, MAX_TEXT,
-                    ),
-                )
-                for test in model.tests
-            ],
+            tests=_tests(model.tests),
         )
+
+
+def _tests(tests: Iterable[GradescopeTestResult]) -> list[GSTest]:
+    written: list[GSTest] = []
+    diff_room = MAX_ALL_DIFFS
+    for test in tests:
+        if test.output is None:
+            output = write_sections(
+                result_sections(test, for_instructor=test.for_instructor), diff_room=diff_room)
+            text, output_format = output.text, output.format
+            diff_room -= output.diff_size
+        else:
+            text, output_format = shorten(test.output, MAX_TEXT), "text"
+        written.append(GSTest(
+            name=test.name,
+            score=_points(test.points, f"points on {test.name}"),
+            max_score=_points(test.max_points, f"max_points on {test.name}"),
+            status=test.status,
+            visibility=test.visibility,
+            output=text,
+            output_format=output_format,
+        ))
+    return written
 
 
 def _required(value: float | None, name: str) -> float:
@@ -187,7 +202,10 @@ def _points(value: float | None, name: str) -> float:
     return round(_required(value, name), 2)
 
 
-def _hidden_entry(name: str, output: str) -> GradescopeTestResult:
+def _hidden_entry(
+    name: str, *, output: str | None = None, failure: Failure | None = None,
+    class_programs: tuple[ProgramRun, ...] = (), own_programs: tuple[ProgramRun, ...] = (),
+) -> GradescopeTestResult:
     """An entry worth nothing that only the instructor sees."""
     return GradescopeTestResult(
         name=name,
@@ -199,6 +217,10 @@ def _hidden_entry(name: str, output: str) -> GradescopeTestResult:
         max_points=0.0,
         visibility=HIDDEN,
         output=output,
+        for_instructor=True,
+        failure=failure,
+        class_programs=class_programs,
+        own_programs=own_programs,
     )
 
 

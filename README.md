@@ -93,7 +93,7 @@ Some advice:
 
 ### What the student sees
 
-A failed test shows the message you set, if any, and why it failed. Then it shows each student program the test ran: the command, added variables, stdin, stdout, stderr and how it ended. Student programs its class ran in `setUpClass` come first. Each text past 10,000 characters is shortened, and so is a test's whole output, or the message above the tests, past 20,000.
+A failed test shows the message you set, if any, and why it failed. Then it shows each student program the test ran: the command, added variables, stdin, stdout, stderr and how it ended. Student programs its class ran in `setUpClass` come first. Each text past 10,000 characters is shortened, and so is a test's whole output, or the message above the tests, past 20,000. On Gradescope, a test with a diff has [its own limits](#diffs).
 
 `hide_details=True` leaves only how the student program ended. Your test still gets the full result. On PrairieLearn, you see the rest on the manual grading page. On Gradescope, if the test fails, a hidden entry worth 0 points comes right after it, with the details and any traceback. Only you can see it. Gradescope then shows the student "-" as their autograder score until you publish grades, so a message above the tests tells them the score, unless you hid a test yourself. The option doesn't change your own assertion messages, and `assertEqual(result.stdout, expected)` shows both values. Use [`assert_output`](#compare-output) instead, which doesn't.
 
@@ -127,7 +127,7 @@ self.assert_output(result, "42")
 self.assertEqual(result.exit_code, 0)
 ```
 
-If the test ends as failed, even with partial credit, the student sees the expected output under the student program it belongs to. On PrairieLearn they also see a [diff](#diffs). A passed test never shows either. When one result is compared more than once, only the first comparison that didn't match is shown. So if you accept several answers, compare with the one you prefer first:
+If the test ends as failed, even with partial credit, the student sees the expected output under the student program it belongs to. They also see a [diff](#diffs). A passed test never shows either. When one result is compared more than once, only the first comparison that didn't match is shown. So if you accept several answers, compare with the one you prefer first:
 
 ```python
 self.assertTrue(
@@ -153,7 +153,7 @@ To hide the answer, pass `hide_expected=True` to either method. The student stil
 
 ### Diffs
 
-On PrairieLearn, a diff puts the expected output beside the student's and highlights the characters that made it wrong. Spacing, and words that only moved to another line, aren't highlighted. Gradescope doesn't show diffs yet.
+A diff puts the expected output beside the student's and highlights the characters that made it wrong. Spacing, and words that only moved to another line, aren't highlighted. On Gradescope, a test with a diff is sent as HTML, and there are no buttons to move between changes.
 
 **Tell your students that only words are compared.** The diff marks every space and tab with a symbol, so they could think that spacing matters.
 
@@ -178,7 +178,16 @@ Their length is limited too, and you can't change these limits. They never affec
 | 4,000,000 characters, for all of them | A note replaces each remaining diff. The expected output is still shown. This is enough for 10 of the longest diffs. |
 | 60,000 lines and pieces of lines, for all of them | The diff that reaches the limit is shortened in the same way, and a note replaces the rest. A page shows no more than this. |
 
-A shortened diff has a note that says which lines are missing. Its line numbers are those of the whole output.
+Gradescope cuts long output, so its limits are lower. They count characters of HTML, which takes several times more room than the text in it:
+
+| Gradescope limit | What happens past it |
+|---|---|
+| 90,000 characters for one test, with all its diffs | Diffs that need the most room are shortened in the same way as above. If a test has many, a note replaces the last ones. |
+| 30,000 of those for everything except the diffs | The longest texts lose their middle. |
+| 40 messages and student programs in a test with a diff | The ones in the middle are left out. |
+| 1,000,000 characters for all the diffs in a submission, including those only you see | The diff that reaches the limit is shortened, and a note replaces the rest. |
+
+A diff on Gradescope has room for about 150 lines if they all differ. A shortened diff has a note that says which lines are missing. Its line numbers are those of the whole output.
 
 ## Give partial credit
 

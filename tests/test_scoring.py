@@ -29,11 +29,11 @@ class TestAdd(StudentTestCase):
     # Execution order is alphabetical; the undeclared pair splits the other 0.8.
     assert outcome.tests == [
         {"name": "test_large", "score": 40, "max_score": 40, "status": "passed",
-         "visibility": "visible", "output": ""},
+         "visibility": "visible", "output": "", "output_format": "text"},
         {"name": "test_negative", "score": 40, "max_score": 40, "status": "passed",
-         "visibility": "visible", "output": ""},
+         "visibility": "visible", "output": "", "output_format": "text"},
         {"name": "test_small", "score": 20, "max_score": 20, "status": "passed",
-         "visibility": "visible", "output": ""},
+         "visibility": "visible", "output": "", "output_format": "text"},
     ]
 
 

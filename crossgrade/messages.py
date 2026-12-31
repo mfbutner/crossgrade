@@ -1,9 +1,11 @@
 """What people are told about a run that couldn't be graded."""
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 
 from crossgrade.errors import StudentProgramError
 from crossgrade.result import (
+    Diff,
     Failure,
     Fault,
     ProgramRun,
@@ -72,15 +74,40 @@ def instructor_report(reason: UngradableReason, tests_run: int) -> str:
     )
 
 
-def result_text(test: TestCaseResult) -> str:
-    """What the student sees on a test, including how their programs ran if it failed."""
-    message = result_message(test)
-    if test.status is not Status.FAILED:
-        return message
-    described = describe_programs(
-        test.programs, already_shown=test.failure.message if test.failure is not None else "",
-    )
-    return "\n\n".join(text for text in (message, described) if text)
+@dataclass(frozen=True, kw_only=True)
+class Section:
+    """Part of what is shown for a test: its message, or one student program."""
+
+    parts: tuple[str, ...]
+    """Each starts on its own line. One can be a whole output, with a label above it."""
+    diff: Diff | None = None
+    """Goes after `parts`. The reader may see all of it."""
+
+
+def result_sections(test: TestCaseResult, *, for_instructor: bool = False) -> list[Section]:
+    """What to show for a test, including how its student programs ran if it failed.
+
+    The instructor's copy hides nothing, and has the whole traceback instead of the message.
+    """
+    failure = test.failure
+    already_shown = ""
+    if for_instructor:
+        message = failure.traceback.removesuffix("\n") if failure is not None else ""
+    else:
+        message = result_message(test)
+        already_shown = failure.message if failure is not None else ""
+    sections = [Section(parts=(message,))] if message else []
+    if test.status is Status.FAILED:
+        sections += [
+            Section(
+                parts=tuple(_describe(run, already_shown, for_instructor)),
+                diff=run.mismatch.diff
+                if run.mismatch is not None and (for_instructor or not run.hides_expected)
+                else None,
+            )
+            for run in test.programs
+        ]
+    return sections
 
 
 def result_message(test: TestCaseResult) -> str:
@@ -102,11 +129,11 @@ def describe_programs(
 ) -> str:
     """Describe each run. The instructor's copy hides nothing."""
     return "\n\n".join(
-        _describe(program, already_shown, for_instructor) for program in programs
+        "\n".join(_describe(program, already_shown, for_instructor)) for program in programs
     )
 
 
-def _describe(run: ProgramRun, already_shown: str, for_instructor: bool) -> str:
+def _describe(run: ProgramRun, already_shown: str, for_instructor: bool) -> list[str]:
     title = "Compiling" if run.is_compile else "Student program"
     if run.when is not None:
         title += f", run {run.when}"
@@ -115,7 +142,7 @@ def _describe(run: ProgramRun, already_shown: str, for_instructor: bool) -> str:
         lines += [f"How it ended: {run.ending}", "Your instructor has hidden the details."]
         if run.mismatch is not None:
             lines.append(_EXPECTED_IS_HIDDEN)
-        return "\n".join(lines)
+        return lines
     lines.append(f"Command: {run.command}")
     if run.directory is not None:
         lines.append(f"Directory: {run.directory}")
@@ -139,7 +166,7 @@ def _describe(run: ProgramRun, already_shown: str, for_instructor: bool) -> str:
             lines.append(f"expected output:\n{expected.removesuffix('\n')}")
         else:
             lines.append("expected output: (empty)")
-    return "\n".join(lines)
+    return lines
 
 
 # For one block of text in the results. What a class's setUpClass ran is repeated in each of
@@ -153,7 +180,7 @@ def shorten(text: str, limit: int) -> str:
         return text
     half = limit // 2
     left_out = f"{len(text) - 2 * half:,}"
-    return f"{text[:half]}\n[... {left_out} characters left out ...]\n{text[-half:]}"
+    return f"{text[:half]}\n[... {left_out} characters left out ...]\n{text[len(text) - half:]}"
 
 
 def _exception_text(name: str, message: str) -> str:

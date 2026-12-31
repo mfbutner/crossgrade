@@ -178,6 +178,11 @@ class TestHuge(CrossgradeTestCase):
         runs = outcome.test("test_a")["program_runs"]
         assert len(runs) == 5
         assert all("expected_output" in run and "diff" in run for run in runs)
+    else:
+        test = outcome.test("test_a")
+        assert test["output_format"] == "html"
+        assert test["output"].count("\nexpected output:\n") == 5
+        assert len(test["output"]) <= 90_000
 
 
 def test_starting_in_a_private_directory_is_refused(grade_in_either: Grade) -> None:

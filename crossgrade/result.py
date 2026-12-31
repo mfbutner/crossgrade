@@ -72,6 +72,11 @@ class DiffRow:
     actual: DiffLine | None
 
     @property
+    def differs(self) -> bool:
+        return any(piece.differs for line in (self.expected, self.actual) if line
+                   for piece in line.pieces)
+
+    @property
     def size(self) -> int:
         """How much there is to show: itself and each piece of its lines."""
         return 1 + sum(len(line.pieces) for line in (self.expected, self.actual) if line)

@@ -231,3 +231,6 @@ gs-diff-probe.zip
 
 # Results written by local Crossgrade runs
 examples/**/results/
+
+# Built by exploring_ideas/gs-diff-example/build.sh
+gs-diff-example.zip

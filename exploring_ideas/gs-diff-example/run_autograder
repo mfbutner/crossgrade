@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Sends results that Crossgrade already wrote. It never grades the submission.
+set -euo pipefail
+mkdir -p /autograder/results
+cp /autograder/source/results.json /autograder/results/results.json

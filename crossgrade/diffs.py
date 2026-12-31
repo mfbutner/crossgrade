@@ -155,7 +155,7 @@ def fit_diff(diff: Diff, *, size_of: Callable[[DiffRow], int], limit: int) -> Di
     rows = diff.rows
     sizes = {id(row): size_of(row) for row in rows}
     if sum(sizes.values()) > limit:
-        first = next((i for i, row in enumerate(rows) if _differs(row)), 0)
+        first = next((i for i, row in enumerate(rows) if row.differs), 0)
         difference = rows[first]
         if sizes[id(difference)] > limit:
             difference = _cut_row(difference, size_of, limit // 2)
@@ -178,11 +178,6 @@ def fit_diff(diff: Diff, *, size_of: Callable[[DiffRow], int], limit: int) -> Di
         ) if lines
     ]
     return replace(diff, rows=rows, note=" ".join([_TOO_LONG, *missing]) if missing else diff.note)
-
-
-def _differs(row: DiffRow) -> bool:
-    return any(piece.differs for line in (row.expected, row.actual) if line
-               for piece in line.pieces)
 
 
 def _missing(lines: list[DiffLine], count: int) -> list[str]:

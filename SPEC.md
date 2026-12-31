@@ -9,9 +9,9 @@ something from it.
 |---|---|---|
 | §3 The course's `platforms/` package | Declaring platforms, `common/tests`, `<platform>/tests`, `projections.py` | A course's own data schemas, sections and platforms |
 | §3 `adapters/`, `targets/` | Gradescope, PrairieLearn | Generic |
-| §3 The output pipeline | `start`, `sum_weighted`, `denominate`, `add_diffs`, `gradescope_ungradable`, `tell_withheld_total`, `add_hidden_details`, `ProjectionSet`, `Emitter`, the emergency writer, PrairieLearn's size limit | Every other transform, two-phase freezing, `platform_input` on the data model |
+| §3 The output pipeline | `start`, `sum_weighted`, `denominate`, `add_diffs`, `gradescope_ungradable`, `tell_withheld_total`, `add_hidden_details`, `ProjectionSet`, `Emitter`, the emergency writer, PrairieLearn's size limit, Gradescope's HTML and its size limits | Every other transform, two-phase freezing, `platform_input` on the data model |
 | §3 Docker packaging, Local development workflow | The Gradescope and PrairieLearn images, local runs with `CROSSGRADE_GRADESCOPE_ROOT` or `CROSSGRADE_PRAIRIELEARN_ROOT` | A CLI |
-| §4 State model | `@weight` on tests, `student_dir`, `self.cur_test` with only `score` and `message`, partial credit, `assert_output`, `does_out_match`, showing the expected output, on PrairieLearn diffs with limits on time and length, and on PrairieLearn `self.data` and `server_files_course_dir` | Every other field of `self.cur_test`, course-defined fields, `self.submission`, `field()` and other decorators, sections, penalties, extra credit, display order, diffs on Gradescope, `Omit`, sealed models for a course to extend, `CrossgradePolicy`, `self.submission_history` |
+| §4 State model | `@weight` on tests, `student_dir`, `self.cur_test` with only `score` and `message`, partial credit, `assert_output`, `does_out_match`, showing the expected output, diffs with limits on time and length, and on PrairieLearn `self.data` and `server_files_course_dir` | Every other field of `self.cur_test`, course-defined fields, `self.submission`, `field()` and other decorators, sections, penalties, extra credit, display order, `Omit`, sealed models for a course to extend, `CrossgradePolicy`, `self.submission_history` |
 | §5 Reliability requirements | Fault attribution, ungradable runs, what the student is told | `diagnostics.py`, `subTest`, skipped tests, expected failures |
 | §6 item 1, the PrairieLearn results element | `flexible-autograder-results`, its examples and an example question, Crossgrade writing its format, including diffs | `hide_details` accepting names |
 | §8 Security & isolation | `run_student_program`, `compile_student_program`, the `student` user, `hide_details`, `hide_expected` | Importing student code safely, limits on memory, processes, disk and network |
@@ -1171,7 +1171,7 @@ platform-data mixin, the convenience submission model, and the per-test model.
 
 **Diffs are computed once, in the grading container, and never by a renderer.** Both targets receive
 the same already-computed diff model (§3 `diff/`, §4 "Diffing student output") and differ only in
-how they carry it: Gradescope's calls `diff/render.py` to produce HTML, because its `output` field
+how they carry it: Gradescope's calls `targets/gradescope_html.py` to produce HTML, because its `output` field
 is a string and the platform renders it; PrairieLearn's emits the model structurally for the custom
 element to render. Computing in the grader rather than at render time is a scheduling decision, not
 an optimization. The grading container's timeout is configurable up to 600s (§2), while a
@@ -1212,7 +1212,7 @@ what the ungradable chain wants and nothing else does.
     **This target is also a renderer**, which no other one is. Gradescope's schema mandates a
     per-test `output` *string* (§2), and there is no harness-level field of that name to copy into
     it (§4 "Harness-level fields vs. field decorators"), so the Gradescope emitter's `reshape`
-    composes the string out of the structured failure record, the rendered diff (`diff/render.py`),
+    composes the string out of the structured failure record, the rendered diff (`targets/gradescope_html.py`),
     and the invocation record. The traceback it includes is filtered for the student (§5 "What the
     student is told"). Gradescope's two `output` fields are **fields of `GSResults`**, filled at
     emit: the per-test one described here, and the submission-level one that carries the ungradable
@@ -3811,7 +3811,7 @@ crash is not.
    visible whitespace, and collapsible context. So a custom renderer was built,
    `diff-demos/diffview/diffengine.py`, plus prev/next navigation, approved as the direction in
    `diff-demos/diffview/diffview.html`. The presentation half of that decision stands unchanged and
-   is now specced as `diff/render.py` (§3).
+   is now specced as `targets/gradescope_html.py` (§3).
 
     **What was wrong was treating that survey as also settling the engine.** The libraries were
     rejected on *presentation* features, and "stdlib-only, no dependency" was then carried over as a
