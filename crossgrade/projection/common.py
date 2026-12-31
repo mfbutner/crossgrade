@@ -25,6 +25,9 @@ output, and writing the results can then take minutes."""
 _SMALLEST_DIFF = 100
 """With less room than this, a diff would show too little to be useful."""
 
+_SHORTEST_TIME = 0.05
+"""With less of the total time left than this, in seconds, another diff isn't started."""
+
 
 class sum_weighted:
     """Set `total_score` to the sum of each test's score times its weight."""
@@ -84,10 +87,11 @@ class add_diffs:
             mismatch = run.mismatch
             if mismatch is None:
                 return run
-            seconds = min(self._diff_seconds, deadline - time.monotonic())
+            time_left = deadline - time.monotonic()
+            seconds = min(self._diff_seconds, time_left)
             if mismatch.comparison is None or size_left < _SMALLEST_DIFF:
                 diff = Diff(note=NO_ROOM)
-            elif seconds <= 0:
+            elif time_left < min(self._diff_seconds, _SHORTEST_TIME):
                 diff = Diff(note=_NO_TIME)
             else:
                 diff = compute_diff(mismatch.comparison, seconds=seconds, max_size=size_left)
