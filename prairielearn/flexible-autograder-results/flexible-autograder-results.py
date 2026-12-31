@@ -439,14 +439,20 @@ class Page:
         if self.shows(hidden):
             if not isinstance(raw, dict):
                 raise ResultsError(f"{where} must be an object.")
-            lines, cut_short = self.within_diff_budget(raw.get("lines"), f"{where}.lines")
+            note = self.plain(raw.get("note"), enclosing, f"{where}.note")
+            lines = raw.get("lines")
+            if lines is None and note:  # The note can say why there are none.
+                lines = []
+            lines, cut_short = self.within_diff_budget(lines, f"{where}.lines")
+            diff["note"] = note
             for key, value in (raw | {"lines": lines}).items():
-                if key not in ("hidden", "view"):
+                if key not in ("hidden", "view", "note"):
                     diff[key] = self.custom(value, enclosing, where, keep_format=False)
-            rows, changes = diff_rows(lines, f"{where}.lines")
+            spacing_ignored = bool(unwrap(raw.get("spacing_ignored"))[0])
+            rows, changes = diff_rows(lines, f"{where}.lines", spacing_ignored=spacing_ignored)
             diff["view"] |= {
                 "rows": Value(rows, text_format="html"), "changes": changes,
-                "cut_short": cut_short,
+                "cut_short": cut_short, "show_table": bool(lines) or not note,
             }
         return diff
 
@@ -633,20 +639,26 @@ def points_text(obj, score):
 # Diffs
 
 
-def diff_rows(lines, where):
-    """The table rows for a diff, as HTML, and how many separate changes it has."""
+def diff_rows(lines, where, *, spacing_ignored):
+    """The table rows for a diff, as HTML, and how many separate changes it has.
+
+    If spacing was ignored, only the pieces the grader marked make a row part of a change.
+    """
     rows = []  # Each row's HTML, and whether it is part of a change.
     for index, line in enumerate(lines):
         path = f"{where}[{index}]"
         if not isinstance(line, dict) or "hidden" in line:
             raise ResultsError(f"{path} must be an object, and only a whole diff can be hidden.")
-        expected, expected_text, expected_changed = diff_side(
+        expected, expected_text, expected_marked = diff_side(
             line.get("expected"), "removed", f"{path}.expected"
         )
-        actual, actual_text, actual_changed = diff_side(
+        actual, actual_text, actual_marked = diff_side(
             line.get("actual"), "added", f"{path}.actual"
         )
-        changed = expected_changed or actual_changed or expected_text != actual_text
+        changed = expected_marked or actual_marked
+        if not spacing_ignored:
+            # A side that isn't there has None as its text. A row can be missing both.
+            changed = changed or expected_text != actual_text or expected_text is None
         rows.append((expected + actual, changed))
 
     output, changes, index = [], 0, 0
@@ -682,10 +694,10 @@ def unchanged_rows(cells):
 
 
 def diff_side(side, change, where):
-    """One side of a line as two table cells, its text, and whether it is marked as changed."""
+    """One side of a line as two table cells, its text, and whether any piece is marked."""
     if side is None:
         blank = '<td class="far-line-number"></td><td class="far-code far-blank"></td>'
-        return blank, None, True
+        return blank, None, False
     if (
         not isinstance(side, dict)
         or "hidden" in side
@@ -693,14 +705,14 @@ def diff_side(side, change, where):
         or not isinstance(side.get("number"), int)
     ):
         raise ResultsError(f'{where} must have a "number" and a list of "pieces".')
-    shown, texts, changed = [], [], False
+    shown, texts, any_marked = [], [], False
     tag = "del" if change == "removed" else "ins"
     for piece in side["pieces"]:
         marked = isinstance(piece, dict)
         text = piece.get(change) if marked and len(piece) == 1 else piece
         if not isinstance(text, str):
             raise ResultsError(f'{where} has a piece that isn\'t text or {{"{change}": text}}.')
-        changed = changed or marked
+        any_marked = any_marked or marked
         texts.append(text)
         code = visible_whitespace(text)
         shown.append(f"<{tag}>{code}</{tag}>" if marked and text else code)
@@ -708,7 +720,7 @@ def diff_side(side, change, where):
         f'<td class="far-line-number">{side["number"]}</td>'
         f'<td class="far-code">{"".join(shown)}</td>'
     )
-    return cells, "".join(texts), changed
+    return cells, "".join(texts), any_marked
 
 
 def visible_whitespace(text):

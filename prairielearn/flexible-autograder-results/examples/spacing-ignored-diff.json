@@ -1,0 +1,209 @@
+{
+  "score": 0,
+  "tests": [
+    {
+      "name": "Squares each number",
+      "status": "failed",
+      "message": "Only the words in your output are compared, not its spacing.",
+      "program_runs": [
+        {
+          "command": "./squares",
+          "diff": {
+            "spacing_ignored": true,
+            "note": "Both outputs continue after this. Lines 12 to 900 of the expected output were left out.",
+            "lines": [
+              {
+                "expected": {
+                  "number": 1,
+                  "pieces": [
+                    "Enter three numbers:"
+                  ]
+                },
+                "actual": {
+                  "number": 1,
+                  "pieces": [
+                    "Enter three numbers: "
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 2,
+                  "pieces": [
+                    "1 2 3"
+                  ]
+                },
+                "actual": {
+                  "number": 2,
+                  "pieces": [
+                    "1 2"
+                  ]
+                }
+              },
+              {
+                "expected": null,
+                "actual": {
+                  "number": 3,
+                  "pieces": [
+                    "3"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 3,
+                  "pieces": [
+                    "1 squared is 1"
+                  ]
+                },
+                "actual": {
+                  "number": 4,
+                  "pieces": [
+                    "1  squared is\t1"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 4,
+                  "pieces": [
+                    "2 squared is 4"
+                  ]
+                },
+                "actual": {
+                  "number": 5,
+                  "pieces": [
+                    "2  squared is\t4"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 5,
+                  "pieces": [
+                    "3 squared is 9"
+                  ]
+                },
+                "actual": {
+                  "number": 6,
+                  "pieces": [
+                    "3  squared is\t9"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 6,
+                  "pieces": [
+                    "4 squared is 16"
+                  ]
+                },
+                "actual": {
+                  "number": 7,
+                  "pieces": [
+                    "4  squared is\t16"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 7,
+                  "pieces": [
+                    "5 squared is 25"
+                  ]
+                },
+                "actual": {
+                  "number": 8,
+                  "pieces": [
+                    "5  squared is\t25"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 8,
+                  "pieces": [
+                    "6 squared is 36"
+                  ]
+                },
+                "actual": {
+                  "number": 9,
+                  "pieces": [
+                    "6  squared is\t36"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 9,
+                  "pieces": [
+                    "7 squared is 49"
+                  ]
+                },
+                "actual": {
+                  "number": 10,
+                  "pieces": [
+                    "7  squared is\t49"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 10,
+                  "pieces": [
+                    "8 squared is 64"
+                  ]
+                },
+                "actual": {
+                  "number": 11,
+                  "pieces": [
+                    "8  squared is\t64"
+                  ]
+                }
+              },
+              {
+                "expected": {
+                  "number": 11,
+                  "pieces": [
+                    "Numbers ",
+                    "rec",
+                    {
+                      "removed": "ei"
+                    },
+                    "ved: 3"
+                  ]
+                },
+                "actual": {
+                  "number": 12,
+                  "pieces": [
+                    "Numbers  ",
+                    "rec",
+                    {
+                      "added": "ie"
+                    },
+                    "ved: 3"
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Squares a million numbers",
+      "status": "failed",
+      "program_runs": [
+        {
+          "command": "./squares --many",
+          "expected_output": "1\n4\n9\n",
+          "stdout": "1\n4\n8\n",
+          "diff": {
+            "spacing_ignored": true,
+            "note": "This comparison was skipped because the earlier ones took too long."
+          }
+        }
+      ]
+    }
+  ]
+}

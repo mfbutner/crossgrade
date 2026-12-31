@@ -318,6 +318,73 @@ def test_lines_that_differ_without_being_marked_are_not_collapsed(
     assert "<tr hidden>" not in render_diff(results_element, {"lines": lines})
 
 
+def test_a_diff_that_ignores_spacing_does_not_count_it_as_a_change(
+    results_element: ResultsElement,
+) -> None:
+    lines = [line(n, ["a b"], ["a\t b "]) for n in range(1, 21)]
+    lines.append(line(21, ["a ", {"removed": "x"}], ["a  ", {"added": "y"}]))
+    page = render_diff(results_element, {"spacing_ignored": True, "lines": lines})
+    assert "Changes: 1" in text(page)
+    assert page.count('<tr class="far-changed"') == 1
+    assert page.count("<tr hidden>") == 14 and "Show 14 unchanged lines" in page
+    assert "<del>x</del>" in page and "<ins>y</ins>" in page
+    assert "a →· b ·" in text(page)
+
+    page = render_diff(results_element, {"spacing_ignored": True, "lines": lines[:20]})
+    assert "No differences" in text(page) and "Changes" not in text(page)
+    # Other graders' diffs don't have the field, and still count spacing.
+    for diff in ({"lines": lines}, {"spacing_ignored": False, "lines": lines}):
+        page = render_diff(results_element, diff)
+        assert page.count('<tr class="far-changed"') == 21 and "<tr hidden>" not in page
+
+
+def test_a_word_that_moved_to_another_line_need_not_be_a_change(
+    results_element: ResultsElement,
+) -> None:
+    moved = [
+        line(1, ["one two"], ["one"]),
+        {"expected": None, "actual": {"number": 2, "pieces": ["two"]}},
+    ]
+    page = render_diff(results_element, {"spacing_ignored": True, "lines": moved})
+    assert "No differences" in text(page) and "far-changed" not in page
+    assert "Changes: 1" in text(render_diff(results_element, {"lines": moved}))
+
+    extra = {"expected": None, "actual": {"number": 3, "pieces": [{"added": "three"}]}}
+    page = render_diff(results_element, {"spacing_ignored": True, "lines": [*moved, extra]})
+    assert "Changes: 1" in text(page) and page.count('<tr class="far-changed"') == 1
+
+
+@pytest.mark.parametrize("lines", [
+    {}, {"lines": None}, {"lines": []}, {"lines": [line(1, ["a"], ["a"])]},
+    {"lines": [line(1, ["a"], [{"added": "b"}])]},
+])
+def test_a_diff_can_have_a_note(results_element: ResultsElement, lines: Json) -> None:
+    note = "Lines 5 to 90 were <b>left out</b>."
+    page = render_diff(results_element, {"note": note, **lines})
+    assert note in text(page) and "<b>" not in page
+    assert "No differences" not in page
+    assert ("<table>" in page) == bool(lines.get("lines"))
+    # A note is always plain text.
+    marked = {"value": note, "format": "html"}
+    assert render_diff(results_element, {"note": marked, **lines}) == page
+
+
+def test_a_diff_with_an_empty_note_is_like_one_without(results_element: ResultsElement) -> None:
+    page = render_diff(results_element, {"lines": []})
+    assert "No differences" in page and "<table>" in page
+    assert render_diff(results_element, {"note": "", "lines": []}) == page
+    assert render_diff(results_element, {"note": None, "lines": []}) == page
+
+
+def test_only_the_note_of_a_diff_can_be_hidden(results_element: ResultsElement) -> None:
+    diff = {"note": {"value": "SECRET", "hidden": True}, "lines": [line(1, ["a"], ["a"])]}
+    assert "SECRET" not in render_diff(results_element, diff)
+    assert "No differences" not in render_diff(results_element, diff)
+    results = {"score": 0, "tests": [{"program_runs": [{"diff": diff}]}]}
+    page = text(results_element.render(results, manual_grading=True))
+    assert "SECRET Hidden from students" in page
+
+
 def test_a_huge_diff_is_cut_short(results_element: ResultsElement) -> None:
     # Each line here costs one for itself and one for each of its two pieces.
     limit = 60_000 // 3
@@ -348,7 +415,9 @@ def hide_whole(name: str) -> Json:
     return {"hidden": True, **{field: text for field in fields}}
 
 
-SECRET_DIFF: Json = {"lines": [line(1, [f"{SECRET}-diff"], [])], "hidden": True}
+SECRET_DIFF: Json = {
+    "lines": [line(1, [f"{SECRET}-diff"], [])], "note": f"{SECRET}-diff-note", "hidden": True,
+}
 HIDDEN_RUN: Json = {
     **{field: hide(f"run-{field}") for field in RUN_FIELDS},
     "diff": SECRET_DIFF, "mine": hide("run-mine"),
@@ -390,7 +459,7 @@ PRINT_EVERYTHING = """
 {{header}}{{header.body}}{{header.body.value}}{{footer}}{{footer.body}}{{traceback}}
 {{#tests}}{{.}}{{name}}{{mine}}{{{message}}}{{message.value}}{{status}}{{nested}}{{view}}
 {{#images}}{{.}}{{url}}{{title}}{{/images}}{{#tests}}{{.}}{{/tests}}
-{{#program_runs}}{{.}}{{title}}{{stdin}}{{{stdin}}}{{diff}}{{diff.lines}}{{mine}}{{test}}{{group}}
+{{#program_runs}}{{.}}{{title}}{{stdin}}{{{stdin}}}{{diff}}{{diff.lines}}{{diff.note}}{{mine}}{{test}}{{group}}
 {{/program_runs}}{{/tests}}
 """
 CUSTOM_MAIN = '<flexible-autograder-results template="t"></flexible-autograder-results>'
@@ -597,6 +666,8 @@ UNREADABLE: list[Any] = [
     {"score": 1, "tests": [{"message": ["x"]}]},
     {"score": 1, "tests": [{"tests": [{"tests": []}]}]},
     {"score": 1, "tests": [{"program_runs": [{"diff": {}}]}]},
+    {"score": 1, "tests": [{"program_runs": [{"diff": {"note": ""}}]}]},
+    {"score": 1, "tests": [{"program_runs": [{"diff": {"note": ["x"], "lines": []}}]}]},
     {"score": 1, "tests": [{"program_runs": [{"diff": {"lines": [{"expected": "x"}]}}]}]},
 ]
 
