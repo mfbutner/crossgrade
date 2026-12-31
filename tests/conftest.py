@@ -323,6 +323,8 @@ def make_grade(where: str, tmp_path: Path, platform: Platform = "gradescope") ->
         results_path = root / "results" / "results.json"
         assert results_path.exists(), done.stdout
         results = json.loads(results_path.read_text())
+        if on_gradescope:
+            assert results["output_format"] == "text", "student output would be read as HTML"
         kind = Outcome if on_gradescope else PrairieLearnOutcome.read
         return kind(done.returncode, done.stdout, results)
 

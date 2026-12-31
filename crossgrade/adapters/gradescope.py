@@ -18,6 +18,7 @@ class GradescopeAdapter(Adapter):
   "score": 0,
   "visibility": "visible",
   "stdout_visibility": "hidden",
+  "output_format": "text",
   "output": "Your submission could not be graded because of a problem with the autograder. \
 This was not caused by your submission. No grade was produced. Any 0 shown here is not a \
 grade.\\n\\nPlease contact your instructor.",
@@ -30,6 +31,7 @@ grade.\\n\\nPlease contact your instructor.",
             "score": 0,
             "visibility": "visible",
             "stdout_visibility": "hidden",
+            "output_format": "text",
             "output": shorten(student_message(reason), MAX_TEXT),
             "tests": [{
                 "name": "Why this run is ungradable",

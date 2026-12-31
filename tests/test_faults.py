@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from conftest import Grade
+from crossgrade.adapters.gradescope import GradescopeAdapter
 
 
 @pytest.fixture
@@ -440,3 +441,8 @@ class TestStack(StudentTestCase):
 """,
         student="class Stack: pass\n",
     ).assert_submission_fault("AttributeError", "Phase: setUpClass")
+
+
+def test_gradescopes_last_resort_is_a_valid_result_in_plain_text() -> None:
+    results = json.loads(GradescopeAdapter.last_resort)
+    assert (results["score"], results["output_format"]) == (0, "text")

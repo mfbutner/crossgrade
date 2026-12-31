@@ -52,6 +52,7 @@ class GSResults(EmitModel):
 
     score: float
     output: str
+    output_format: str
     visibility: str
     stdout_visibility: str
     tests: list[GSTest]
@@ -148,6 +149,8 @@ class GradescopeEmitter(Emitter[GradescopeModel, GSResults]):
         return GSResults(
             score=_points(model.total_score_in_points, "total_score_in_points"),
             output=shorten(model.output, MAX_TEXT),
+            # Gradescope would otherwise read it as HTML, and it can have student output.
+            output_format="text",
             visibility=VISIBLE,
             # Stdout has full tracebacks, which can show the tests' source.
             stdout_visibility=HIDDEN,

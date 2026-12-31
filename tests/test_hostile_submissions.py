@@ -162,6 +162,20 @@ class TestDirectory(CrossgradeTestCase):
 """).assert_instructor_fault("which a student program can't use")
 
 
+def test_markup_in_the_message_above_the_tests_is_plain_text(grade_in_docker: Grade) -> None:
+    """Gradescope reads that message as HTML unless the results say it is text."""
+    markup = '<script>alert(1)</script><b>#include <stdio.h></b>'
+    outcome = grade_in_docker("""
+class TestBuild(CrossgradeTestCase):
+    @classmethod
+    def setUpClass(cls): cls.compile_student_program("python3 student.py")
+    def test_a(self): pass
+""", student=f"print({markup!r}); raise SystemExit(1)")
+    outcome.assert_submission_fault()
+    assert markup in outcome.results["output"]
+    assert outcome.results["output_format"] == "text"
+
+
 def test_a_hidden_file_cannot_be_included_while_compiling(grade_in_docker: Grade) -> None:
     outcome = grade_in_docker(
         """
