@@ -82,6 +82,11 @@ syntax, not necessarily its implementation. See `project_goal.md`.
 - Those scripts send stdout and stderr to the same `stdout` file, upload the exit code, and cut any
   `output` longer than 100,000 characters. What Gradescope's servers do with the exit code is
   unknown.
+- Each `output` has an `output_format`. A test's defaults to `text`, but the top-level one is read as
+  HTML unless it is set, so `<stdio.h>` disappears from it. In HTML, Gradescope keeps tables, inline
+  styles, `<pre>` and `<details>`. It removes scripts, event handlers and `<style>` rules. It showed
+  all of a 90,477-character table. A test with a score below its maximum is shown in red. Verified on
+  2026-12-30 with `exploring_ideas/gs-diff-probe/`.
 
 ### Asymmetry this creates
 Gradescope is the constrained side: fixed schema, fixed decorator vocabulary it already understands.
@@ -110,7 +115,7 @@ crossgrade/
   programs.py
   diagnostics.py
   diff/
-    request.py
+    compare.py
     engine.py
     model.py
     render.py
@@ -250,7 +255,7 @@ time against `dataclasses.fields()` so a decorator can never name a field its mo
 derive that type, since no static construct indexes a class by field name to yield that field's
 type, and an un-annotated decorator degrades to `Any` by design. It ships a pre-built `field()`
 instance for each harness-level field that takes one: `name`, `display_order`, `weight`, and
-`status`. `score` and `diff` have none, both being dynamic-only. Course authors and platforms mint
+`status`. `score` and `message` have none, both being dynamic-only. Course authors and platforms mint
 their own the same way for anything else.
 
 **`errors.py`** holds the harness's two exception roots, and they are unrelated to each other by
@@ -384,7 +389,7 @@ default submission model. Every test gets it for free, with no per-class opt-in 
 time, before any test runs.
 
 **`subTest()` is overridden to raise a `CrossgradeError`**, which halts the run and says that
-subtests aren't supported yet (§7 item 9).
+subtests aren't supported yet. The plan is to support them (§7 item 9).
 
 **Running a harness suite under a bare `python -m unittest` is not supported**, and that is what an
 editor's native test integration invokes. Nothing resolves a platform, so `self.submission` is never
@@ -412,16 +417,15 @@ the whole point of the check. All five keep their entry after leaving `Crossgrad
 they are still what an author writes from habit or from an older draft.
 
 **`result.py`** holds the platform-neutral dataclasses that feed the projection stage:
-- `TestCaseResult(name, score, weight, section, status, diff, display_order, definition_index, failure, ...)`
-  is **the same object `self.cur_test` was**, not a copy of it. A test writes to its own
-  `TestCaseResult` instance for the whole test, and `collector.py` freezes and records that instance
-  when the test finishes. A platform or a course extends it by subclassing (§4 "Declaring a per-test
-  model"). `weighting.py` resolves `weight` and `section` at discovery and writes them on before the
-  test runs; `weight` is read-only at test time. `diff` is the computed diff model (§3 `diff/`), not
-  the `DiffRequest` a test assigned. The request is an instruction and the model is the result, and
-  only the result is worth carrying past the point where the comparison ran. `failure` is the
-  structured failure record, holding assertion message, exception type, and traceback, and it
-  replaces the free-text `message` field this model used to carry (§7 item 20).
+- `TestCaseResult(name, score, message, weight, section, status, diffs, display_order,
+  definition_index, failure, ...)` is **the same object `self.cur_test` was**, not a copy of it. A
+  test writes to its own `TestCaseResult` instance for the whole test, and `collector.py` freezes
+  and records that instance when the test finishes. A platform or a course extends it by subclassing
+  (§4 "Declaring a per-test model"). `weighting.py` resolves `weight` and `section` at discovery and
+  writes them on before the test runs; `weight` is read-only at test time. A test can't set `diffs`.
+  They come from the comparisons it made (§4 "Diffing student output"). `failure` is the structured
+  failure record, holding assertion message, exception type, and traceback. `message` is separate
+  from it: a note from the test's author, shown whether or not the test failed.
 - `RunResult(tests, execution_time, gradable, submission, ungradable_reason, ...)` is the collected
   `tests[]` plus the course's own submission record. **It carries no `total_score`.** Totalling is a
   projection now (§7 item 21), so nothing between the collector and the projection stage holds a
@@ -529,16 +533,17 @@ file under 1MB **at every intermediate moment**. That is three invariants to hol
 process that can die between any two writes, all to avoid one extra file.
 
 **`diff/`** holds everything about comparing expected output to a student's, split so that the parts
-with different reasons to change stay separable. `request.py` owns `DiffRequest`, the field a test
-assigns to ask for a diff (§4 "Diffing student output"). `engine.py` wraps `diff-match-patch`: the
-two-stage pipeline of line alignment via `diff_linesToChars`/`diff_main`/`diff_charsToLines`
-followed by character-level `diff_main` within each changed line pair, `diff_cleanupSemantic` on
-every diff produced, the per-request `Diff_Timeout`, and the elapsed-time check that marks a diff
-approximate when the budget was consumed. `model.py` holds the platform-neutral diff result the
-engine produces and `result.py` carries. `render.py` turns that model into HTML with visible
-whitespace glyphs, collapsible unchanged runs, and prev/next navigation, and Gradescope's
-`to_gradescope()` transform uses it; the PrairieLearn element renders the same model itself and does
-not call it. `trim.py` owns runaway-output trimming, which runs *before* diffing.
+with different reasons to change stay separable. `compare.py` decides whether two outputs match by
+their words, and keeps the part of each that a diff needs (§4 "Diffing student output"). `engine.py`
+wraps `diff-match-patch`: the two-stage pipeline of line alignment via
+`diff_linesToChars`/`diff_main`/`diff_charsToLines` followed by character-level `diff_main` within
+each changed line pair, `diff_cleanupSemantic` on every diff produced, one deadline shared by all of
+those calls, and the check that marks a diff approximate when the deadline passed. `model.py` holds
+the platform-neutral diff result the engine produces and `result.py` carries. `render.py` turns that
+model into HTML with visible whitespace glyphs and unchanged runs that collapse with `<details>`,
+and the Gradescope emitter uses it. It has no prev/next buttons, because Gradescope removes scripts;
+the PrairieLearn element renders the same model itself and does not call it. `trim.py` would own
+collapsing runaway output, which isn't planned yet.
 
 **`isolation.py`** runs a command as a subprocess under the unprivileged `student` user. Tests reach
 it through two class methods on `CrossgradeTestCase`, `run_student_program` and
@@ -1428,16 +1433,17 @@ says nothing about libraries solving problems we would otherwise have to solve o
 it as a blanket rule produced a hand-written diff engine on top of `difflib` where a
 well-established one already exists, with worst-case behavior nobody had measured (§6 item 3).
 
-The harness's one runtime dependency today is **`diff-match-patch`** (§4 "Diffing student output").
-One constraint governs any future addition that the PrairieLearn *element* would need rather than
-the grading container: a course installs element libraries into its own course directory
-([PL docs](https://docs.prairielearn.com/question/runtime/#installing-libraries-in-your-course)),
-and that path only works for **pure-Python** packages. Anything linking a C library cannot be
-installed there. `diff-match-patch` satisfies this, verified to have no native extensions. `ocdiff`,
-otherwise a strong candidate, does not, and was ruled out on that basis. The constraint does not
-bind today, because diffs reach the element already computed (§6 item 4) and the element needs no
-diff library of its own. It governs the moment anything is asked of the element that the grader
-hasn't already done.
+The harness has no runtime dependency today. Its first will be **`diff-match-patch`** (§4 "Diffing
+student output"). One constraint governs any future addition that the PrairieLearn *element* would
+need rather than the grading container: a course installs element libraries into its own course
+directory ([PL
+docs](https://docs.prairielearn.com/question/runtime/#installing-libraries-in-your-course)), and
+that path only works for **pure-Python** packages. Anything linking a C library cannot be installed
+there. `diff-match-patch` satisfies this, verified to have no native extensions. `ocdiff`, otherwise
+a strong candidate, does not, and was ruled out on that basis. The constraint does not bind today,
+because diffs reach the element already computed (§6 item 4) and the element needs no diff library
+of its own. It governs the moment anything is asked of the element that the grader hasn't already
+done.
 
 **How the floor is enforced: `requires-python = ">=3.14"` in `pyproject.toml`, and a pinned base
 image.** Those are the two paths a course can arrive by, and the ordinary mechanism covers each. Pip
@@ -1796,22 +1802,23 @@ platform's and every course's per-test model inherits:
 | `weight` | `@weight(f)` | the share of its enclosing scope, its section or the submission, that this test is worth, as a fraction from 0.0 to 1.0; the input to the weighted sum (see "What a test is worth" and "Totalling the score"). Left undeclared, a test takes an equal share of whatever its scope has left over. That is why this field, unlike the others here, has a *resolution pass* behind it and not just a default. **The one harness-level field that is read-only at test time** (see below) |
 | `display_order` | `@display_order(float)` | controls where this test appears in `tests[]`; harness-invented, not from `gradescope-utils` at all. See "Test display order" below |
 | `name` | `@name(str)` | display name shown to students; defaults to the test method's name (e.g. `test_addition_1`) if never set |
-| `diff` | *(none)* | a `DiffRequest` (§4 "Diffing student output"), or absent. Dynamic-only: the values it carries are produced by running the submission, so there is nothing a decorator could supply at class-definition time |
+| `message` | *(none)* | a plain-text note to the student, shown whether the test passes or fails, above any failure message. `hide_details` doesn't hide it, because the author wrote it for the student. Empty unless set. Dynamic-only |
 | `status` | `@status(val)` | overrides the pass/fail/error outcome `collector.py` computed from running the test; an escape hatch we would rather ship unused than have someone need and not find |
-| `score` | *(none)* | **the fraction of its own weight this test earned**, not an absolute quantity; a value outside `[0.0, 1.0]` is an error. Defaults to `1.0` on pass and `0.0` on fail if never set. Dynamic-only: `self.cur_test.score = 0.5` gives half credit on a 20%-weighted test and on a 3%-weighted one alike, so a test body never has to know its own weight, and changing a test's `@weight` never requires touching its body |
+| `score` | *(none)* | **the fraction of its own weight this test earned**, not an absolute quantity; a value outside `[0.0, 1.0]` is an error. A score that was set stands, however the test ends, except that an instructor's error still makes the run ungradable. Defaults to `1.0` on pass and `0.0` on fail if never set. A test that earns less than `1.0` is shown as failed, even if nothing raised. Dynamic-only: `self.cur_test.score = 0.5` gives half credit on a 20%-weighted test and on a 3%-weighted one alike, so a test body never has to know its own weight, and changing a test's `@weight` never requires touching its body |
 
-Two more values reach `TestCaseResult` without being settable fields at all. **`section`** is
-resolved at discovery by `weighting.py` (§3). **`failure`** is the structured record of *why* a test
+Three more values reach `TestCaseResult` without being settable fields at all. **`section`** is
+resolved at discovery by `weighting.py` (§3). **`diffs`** come from the comparisons the test made
+(§4 "Diffing student output"). **`failure`** is the structured record of *why* a test
 failed, holding exception type, assertion message, and traceback, built by `collector.py` from what
-`unittest` reports. Both are recorded; neither is a `field()`.
+`unittest` reports. All are recorded; none is a `field()`.
 
 `name`, `score`, and `display_order` share a pattern. Each has a harness-computed default that
 applies only if the field is never set, statically or dynamically. Setting it at any point, mid-test
 included, always wins. See "Test display order" below for `display_order`'s default specifically.
 
 **Not harness-level, either retired or moved to a platform:**
-- **`output`** is retired as a harness-level field, replaced at this scope by the structured `diff`
-  above and the `failure` record. It failed the dividing line twice over. It named a *Gradescope*
+- **`output`** is retired as a harness-level field, replaced at this scope by the structured `diffs`
+  and `failure` records above. It failed the dividing line twice over. It named a *Gradescope*
   field, with the harness attaching no platform-independent behavior to it, and it had no format
   contract at all, so nothing could be said about whether a given value was plain text, HTML,
   Markdown, or ANSI, and no consumer could render it correctly without guessing. Every platform that
@@ -1819,18 +1826,10 @@ included, always wins. See "Test display order" below for `display_order`'s defa
   a platform rather than the core. **Gradescope keeps `output` at both scopes as a field of
   `GSResults`**, because its schema mandates them (§2), composed by the Gradescope emitter's
   `reshape` from the failure record, the rendered diff, and the invocation record (§3 `targets/`).
-- **`message`** is retired at the per-test scope, and kept at the submission level. Both were once
-  justified as "a short, plain-text note to the student," and the per-test one is too generic to
-  earn a place in the harness's own vocabulary. It has a format contract but no *purpose* contract,
-  so it could mean a hint, a rationale, a reminder, or a link, with nothing to distinguish them. It
-  was originally defended as the field carrying failure text; once the structured `failure` record
-  exists and the diff is its own field, what remains is a blank slate. A course that wants a
-  per-test note declares one on its own data model, named for what it means there, and maps it in
-  its own chains. **The submission-level `message` stays** on a different footing (§3
-  `submission.py`). It has a named job in the harness's own machinery: §5's ungradable path must
+- **The submission-level `message` stays** (§3 `submission.py`). §5's ungradable path must
   tell the student what happened and what to do next, and that message needs a platform-independent
-  home. Keep the text field the harness itself writes; drop the one that exists only for courses to
-  fill however they like.
+  home. *(The per-test `message` was once retired as too generic. It came back with partial credit:
+  a test that earns 0.7 without failing an assertion has no other way to say why.)*
 - **`hide_errors`** is retired outright. It replaced a test's failure output with a fixed message,
   and the case it existed for barely arises here. §8's model is that the instructor's test stays in
   the harness process and treats the student program as an **external command**, so student code
@@ -1866,6 +1865,11 @@ included, always wins. See "Test display order" below for `display_order`'s defa
 **`self.cur_test`** is the running test's own `TestCaseResult` instance, or a subclass of it,
 whichever the suite declared. `CrossgradeTestCase` attaches a fresh one per test, it stays mutable
 for the whole test, and `collector.py` freezes and records it when the test finishes.
+
+**The first version is smaller.** `TestCaseResult` is frozen in the code today, so `self.cur_test`
+starts as its own sealed object with only `score` and `message`, and `collector.py` copies them into
+the frozen result. Merging the two, and course-defined fields, wait until a course needs its own
+fields.
 
 **Every field carries a default, and the default is a real zero value, not `None`.**
 `score: float = 0.0`, `tags: list[str] = field(default_factory=list)`. Two reasons, one mechanical
@@ -2313,47 +2317,56 @@ default is `Omit` or some real "empty" value is a per-field call, not a rule.
 
 Comparing expected output against what a submission produced is the single most common thing a
 grading test does, and the feedback it generates is the largest thing the harness ever writes. It
-gets a dedicated field rather than being left to authors to assemble.
+gets its own methods rather than being left to authors to assemble.
 
-**`DiffRequest` is one structured field, and its presence is the request.**
+**A comparison is the request.** There is no separate object to build or field to set:
 
 ```python
-self.cur_test.diff = DiffRequest(expected=expected_text, actual=run.stdout)
+def test_total(self):
+    result = self.run_student_program(["./total"], stdin="1 2 3")
+    self.assert_output(result, "Total: 6")
 ```
 
-An earlier proposal split this into a `generate_diff: bool` plus `expected_output`/`student_output`
-fields that "must be provided when it is true." That is an invariant nothing enforces. Set the flag
-and forget the data and you get either a crash at render time or a silently missing diff; supply the
-data without the flag and it is silently ignored. Folding all three into one object makes both
-states unspellable: you cannot request a diff without the data, and you cannot supply data that is
-ignored. It is also how §4's `Omit`/`Omittable` already handles optionality, rather than adding a
-second, weaker way to say "this field may be absent."
+`assert_output` fails the test if the output doesn't match. `does_out_match` returns true or false
+instead, for a test that checks several outputs and sets its own score. Both record the comparison.
+If the test ends as failed, the student sees the first mismatch for each program run, with the
+expected output in its own block, because a diff is hard to copy from. A diff never suggests a score.
 
-**`DiffRequest` carries `diff_timeout`, defaulting to 10 seconds.** This is `diff-match-patch`'s
-`Diff_Timeout`, per request rather than per run, because the right budget depends on the size of the
-output a particular test compares. It is honored closely: a 10.0s setting yields 10.00 to 10.01s on
-input hard enough to consume it.
+An earlier design had a test assign `DiffRequest(expected=..., actual=...)`. That repeated what the
+assertion already said, and the two could disagree.
 
-**There is no cumulative time budget across tests**, so a suite's worst case is the sum of its
-requests. Two facts make that a real number rather than a theoretical one. The budget really is
-consumed at roughly 40KB of wholly-wrong structured output, which is an ordinary bad submission at
-the top of the sizes courses produce. And being killed by the platform timeout means SIGKILL, so
-`runner.py`'s catch never runs and §5's never-exit-without-results.json guarantee is broken from
-outside. **The mitigation is documentation.** Author-facing docs must state that diffing is
-expensive and that a course using it needs to raise its platform timeout accordingly. This is the
-same shape §5 already uses for the `UngradableError` ordering rule, and it is chosen for the same
-reason: the alternative is machinery that would have to guess a value the container cannot see,
-since PrairieLearn's question timeout lives in `infoAssessment.json`, outside anything the grader
-can read. `diagnostics.py` records per-test diff time so an instructor who does hit this can
-diagnose it instead of seeing an unexplained hang.
+**Outputs match if their words match** (ADR 0021). A word is a run of characters with no whitespace.
+Spacing marks are still shown in the diff, but spacing alone is never highlighted.
+
+**`hide_expected=True` hides the expected output and the diff from the student.** So does
+`hide_details=True` on the program run, since a diff contains both outputs. The instructor still sees
+them.
+
+**Diffs have a time limit each and one in total**, 2 and 10 seconds by default. Both are arguments to
+`gradescope_standard()` and `prairielearn_standard()`. Diffs are computed after every test has
+finished, by a step in the normal chain, so an ungradable run computes none. `Diff_Timeout` can't
+provide either limit alone. It applies to one call, and a diff makes one call for each changed pair
+of lines: 50 changed lines of 8,000 characters took about 100 seconds with it set to 2. The engine
+therefore gives each call only the time left. When a diff's time runs out, its remaining changed
+words are highlighted whole and it is marked approximate. When the total runs out, each remaining
+diff says that it was skipped.
+
+**A diff covers at most 2,000 lines or 200,000 characters per side.** Everything from the first line
+through the first difference is kept, then as much after it as fits, because a student can't tell
+where things went wrong without what led up to it. If the part before the difference is itself too
+long, its middle is cut. A note says what was left out. The match always uses the whole output.
 
 **The engine is two-stage, both stages `diff-match-patch`.** Line alignment first, via
-`diff_linesToChars` → `diff_main` → `diff_charsToLines`, then character-level `diff_main` within
-each changed line pair. This is a structural requirement rather than a performance fallback, since
-the two are comparably fast. A flat character diff over whole texts produces changes that span line
-boundaries, which cannot be mapped onto a two-column, line-numbered table with collapsible unchanged
-runs. It is also far more legible: on about 2,000 lines of real output the line-first pipeline
-yields 166 operations where the flat diff yields 2,674 for the same underlying change.
+`diff_linesToChars` → `diff_main` → `diff_charsToLines`, with lines equal if their words are. Then
+`diff_main` runs on the words of each block of changed lines, taken together so that a word that
+only moved to another line isn't highlighted, and on the characters of each mismatched pair of
+words. So `received` and `recieved` differ only in the two places that show the transposition. Words
+with little in common are highlighted whole. This is a structural requirement rather than a
+performance fallback, since the two are comparably fast. A flat character diff over whole texts
+produces changes that span line boundaries, which cannot be mapped onto a two-column, line-numbered
+table with collapsible unchanged runs. It is also far more legible: on about 2,000 lines of real
+output the line-first pipeline yields 166 operations where the flat diff yields 2,674 for the same
+underlying change.
 
 **`diff_cleanupSemantic` runs on every diff produced.** It costs 0.0% to 0.6% on top of the diff. It
 was checked against the whitespace cases that motivate visible-glyph rendering, trailing spaces and
@@ -2364,8 +2377,8 @@ have undermined.
 timeout and does not report one. It returns a coarser diff, which at the limit degenerates into
 "delete everything, insert everything." Nothing distinguishes that from a real wholesale change, so
 a student could be shown a confidently wrong picture with no signal. The engine therefore times its
-own call, and a diff that consumed essentially its whole budget is flagged in the model, surfaced as
-such in the rendering, and recorded in `diagnostics.py`. Detecting it costs a comparison against
+own calls, and a diff whose deadline passed is flagged in the model, surfaced as such in the
+rendering, and recorded in `diagnostics.py`. Detecting it costs a comparison against
 elapsed time; not detecting it costs a silent lie, which §5's general preference for loud failure
 does not tolerate elsewhere.
 
@@ -2379,28 +2392,29 @@ grounds that diffing a traceback against expected output is noise. That reasonin
 is not in the stream being diffed. A program that dies partway through still produced real output up
 to that point, and the discrepancies before the failure are frequently the whole explanation for it.
 
-**The invocation record comes from `isolation.py`, not from the author.** Argv, working directory,
-stdin, exit code, and timeout status are all already retained on its result object (§3
-`isolation.py`), so a test hands that object over rather than restating any of it. Hand-assembly
-would let the recorded command drift from the one that ran, and that is the one field a student
-needs to be able to trust when reproducing a failure.
+**The comparison takes the result object, not its text.** Argv, working directory, stdin, exit code,
+and timeout status are all already retained on its result object (§3 `isolation.py`), so a test
+hands that object over rather than restating any of it. Hand-assembly would let the recorded command
+drift from the one that ran, and that is the one field a student needs to be able to trust when
+reproducing a failure.
 
 **Passing tests carry no diff at all**, and nothing is recorded for one. A passing test's payload is
-its name, its earned and maximum fractions, and its status. This is what makes the §6 item 4
-ladder's bottom rung coherent: a failing test that loses its output degrades into exactly the shape
-a passing test already has.
+its name, its earned and maximum fractions, its status and its `message`, if it has one. This is
+what makes the §6 item 4 ladder's bottom rung coherent: a failing test that loses its output degrades
+into exactly the shape a passing test already has.
 
-**Runaway output is trimmed before diffing, never after.** `diff/trim.py` collapses a repeated block
-at the *end* of a submission's output, and does so only when all three of the following hold:
-`isolation.py` reports that the student program was stopped for a timeout or too much output; the
-output exceeds a configurable multiple of the expected output; and the **exact** block, with no
-discrepancies, repeats N or more times consecutively. All three are needed because legitimately
-repetitive output is common. A game that reprints a board every turn will trip a size check on its
-own, and only the consecutive-exact-repetition test separates "this program prints boards over and
-over" from "this program is stuck." The order is **trim → diff → record**, so the cost is paid once,
-in the container that has time for it, and the differ never sees the pathological input. Trimming is
-lossy and irreversible, and the instructor cannot recover the removed text either, so what was
-removed and why is stated in-band and recorded in `diagnostics.py`.
+**Collapsing runaway output isn't planned yet.** The length limits above bound its cost, so it would
+only make the diff easier to read. If it is built, it runs before diffing. `diff/trim.py` would
+collapse a repeated block at the *end* of a submission's output, and only when all three of the
+following hold: `isolation.py` reports that the student program was stopped for a timeout or too
+much output; the output exceeds a configurable multiple of the expected output; and the **exact**
+block, with no discrepancies, repeats N or more times consecutively. All three are needed because
+legitimately repetitive output is common. A game that reprints a board every turn will trip a size
+check on its own, and only the consecutive-exact-repetition test separates "this program prints
+boards over and over" from "this program is stuck." The order is **trim → diff → record**, so the
+cost is paid once, in the container that has time for it, and the differ never sees the pathological
+input. Trimming is lossy and irreversible, and the instructor cannot recover the removed text
+either, so what was removed and why is stated in-band and recorded in `diagnostics.py`.
 
 ### `self.cur_test` vs `self.submission`: per-test vs top-level output
 
@@ -3810,12 +3824,13 @@ crash is not.
 
     Resolved by splitting the layers: presentation stays custom, comparison moves to
     `diff-match-patch` (§4 "Diffing student output"). The same cases become 0.000s and 0.012s
-    respectively, and `Diff_Timeout` supplies, already vetted, the work budget that would otherwise
-    have been hand-written. `myers` was evaluated and rejected. Its implementation copies the full
-    accumulated edit history at every step of every diagonal, making it roughly O(D²·N) rather than
-    the O(ND) Myers is. So wholly-wrong output, the single most common failing submission, takes
-    83.5s at 1,000 lines where `difflib` takes 0.000s. That is a verdict on the package, not the
-    algorithm. `ocdiff` is ruled out separately and permanently by §3's pure-Python constraint.
+    respectively. `Diff_Timeout` limits only one call, so the engine still needs its own deadline
+    for a whole diff (§4 "Diffing student output"). `myers` was evaluated and rejected. Its
+    implementation copies the full accumulated edit history at every step of every diagonal, making
+    it roughly O(D²·N) rather than the O(ND) Myers is. So wholly-wrong output, the single most
+    common failing submission, takes 83.5s at 1,000 lines where `difflib` takes 0.000s. That is a
+    verdict on the package, not the algorithm. `ocdiff` is ruled out separately and permanently by
+    §3's pure-Python constraint.
 
     Still provisional: the name `diffview`, and the move of the prototype under `crossgrade/` with
     real expected-vs-actual input rather than the hand-built examples in
@@ -3851,11 +3866,11 @@ crash is not.
 
     **The degradation ladder.** Baseline: failing tests carry their full diff, passing tests carry
     name, earned and maximum fractions, and status (§4 "Diffing student output"). If that does not
-    fit: **(1)** compress; **(2)** drop the whole output of the failing test, or the runs a test
-    group shares, with the largest output, and repeat until the rest fits, so a test that loses its
-    output degrades into the shape a passing test already has, plus a note; **(3)** only if a single
-    test alone still exceeds the budget, truncate within it *from the end*, at the end of a program
-    run, preserving the prefix.
+    fit: **(1)** compress; then drop the largest diffs, one at a time, with a note; **(2)** drop the
+    whole output of the failing test, or the runs a test group shares, with the largest output, and
+    repeat until the rest fits, so a test that loses its output degrades into the shape a passing
+    test already has, plus a note; **(3)** only if a single test alone still exceeds the budget,
+    truncate within it *from the end*, at the end of a program run, preserving the prefix.
 
     Two things the ladder pointedly does **not** do. It never drops interior unchanged context,
     which was the obvious first cut and is the wrong one. On a real Battleship transcript, cutting
@@ -3864,6 +3879,9 @@ crash is not.
     contributes nothing actionable, so dropping *whole tests* and keeping the remainder intelligible
     dominates. And it never drops structural fields. Name, score, and status are about 200 bytes per
     test, roughly 5,000 tests per megabyte, and they are the grade itself.
+
+    Cutting the middle of a long diff (§4 "Diffing student output") is a limit on one diff, applied
+    before this ladder. It happens only when the text before the first difference is too long by itself.
 
     **Still open, and not guessed at**: the truncation depth at rung 3, and the size multiple plus
     repetition count `diff/trim.py` requires (§4). Both are thresholds that want real student output
@@ -4352,31 +4370,22 @@ crash is not.
    above).
 8. **Easy access to PL's `data.json`: resolved.** It is `self.data` on `PrairieLearnTestCase`; see
    §4 "Platform-provided input data: `self.data` and `self.submission_history`" and item 3 above.
-9. **`subTest` handling: resolved as not supported, and documented against.** The scenario that
-   would motivate `subTest`, one logical test exercised against several inputs, is already the shape
-   Hypothesis (item 6 above) and a hand-rolled input loop both cover. For that shape the wanted
-   behavior on a failing input is plain `unittest`'s default: stop and report the first failing
-   input. That is not `subTest`'s actual value proposition, which is continuing past a failure to
-   collect and report every failing subcase independently. Since that continue-past-failure behavior
-   isn't wanted, there is no reason to build what distinct-entries support would have required: each
-   subTest getting its own independent grading-like state, a synthetic `display_order` and
-   `definition_index` for data-driven subcases with no source line to anchor to, and hooking
-   `unittest`'s `addSubTest`. **So `subTest` is not a supported harness feature. No special case for
-   it anywhere in `collector.py`, and author-facing docs should say plainly not to use it in a
-   harness-graded test.**
+9. **`subTest` handling: reopened, and planned after partial credit and diffs.** It was first
+   resolved as not supported, on the reasoning that nobody would want to continue after a failing
+   input. The maintainer's own PrairieLearn course does: 26 of its files grade each input as a separate
+   subtest. The design is that each subtest earns an equal share of its test's weight, and a failed
+   one doesn't stop the rest. A failure outside the subtests earns the whole test 0.0, because the
+   number of inputs that never ran is unknown. PrairieLearn shows the test as a test group, and
+   Gradescope shows an entry for each subtest. A loop that stops at the first failing input needs
+   none of this, and Hypothesis (item 6 above) covers random inputs, so check that subtests are
+   still wanted before building them.
 
-    **Using `subTest` halts the run, and that guard is new.** This item used to rely on
-    documentation alone, and left open what happens when an author uses `subTest` anyway. Checked on
+    **Until then, using `subTest` halts the run.** Checked on
     3.14: a failing subtest calls only `addSubTest`, never `addFailure`, so a collector that ignored
     it would lose the failure and could report a wrong grade that looks right. `CrossgradeTestCase`
     therefore overrides `subTest()` to raise a `CrossgradeError` saying it isn't supported yet,
     which halts the run as an instructor fault (§5). It halts even when every input would have
     passed.
-
-    **A later version could fail the whole test instead**, listing every failing subtest with its
-    inputs and message in that test's output. Without that list, `subTest` would give a student no
-    more than a plain loop does. Changing to it would not alter any grade already given, since a
-    halted run has none.
 10. **Harness-level decorator vocabulary: resolved.** Most of `gradescope-utils`' decorators were
     promoted to harness level without independent justification, and only the ones with real harness
     behavior earned that status. The original field-decorator table (§4) took `gradescope-utils`'
@@ -4393,7 +4402,7 @@ crash is not.
       `hide_errors`, and the `message` that briefly replaced `output` have all since been retired
       from this list; see item 20.) (`output` was later retired from this list too, on this item's
       own test, because it named a Gradescope field and carried no format contract. It was replaced
-      by `message` and `diff`; see §4 "Harness-level fields vs. field decorators" and "Diffing
+      by `message` and the diff; see §4 "Harness-level fields vs. field decorators" and "Diffing
       student output.") That last one was briefly renamed to `max_points`, on the reasoning that
       `score`'s computed default needed *some* "points possible" concept and that Gradescope's
       calling it `weight` was not itself a justification. Item 16 later removed the points concept
@@ -4830,7 +4839,8 @@ crash is not.
 
     **Four field decisions fell out, and one open question dissolved.**
 
-    - **The per-test `message` is retired.** It was defended earlier as the field carrying failure
+    - **The per-test `message` is retired.** *(Reversed when partial credit was designed. See §4
+      "Harness-level fields vs. field decorators.")* It was defended earlier as the field carrying failure
       text. Once the structured `failure` record exists and `diff` is its own field, what remains is
       a field with a format contract and no purpose contract: a blank slate. A course wanting a
       per-test note declares one on its own model, named for what it means there. See §4
@@ -4850,7 +4860,8 @@ crash is not.
       `self.assertEqual(student.f(x), y)`," which presupposes importable-Python submissions. The
       rule still holds. The example it is defended with is now the exception rather than the common
       case, and should be revised when that item is next touched.*
-    - **`diff` stays** as a harness-level field, unaffected. It has real platform-independent
+    - **`diff` stays** as a harness-level field, though a test no longer sets it (§4 "Diffing student
+      output"). It has real platform-independent
       behavior and a structured contract, which is the test §4's dividing line applies.
     - **§6 item 9 dissolved rather than being arbitrated.** Once `output` is a slot on Gradescope's
       emitted model that the emitter fills, and the per-test `message` no longer exists, there are
