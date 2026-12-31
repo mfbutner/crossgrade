@@ -1,0 +1,16 @@
+#!/bin/sh
+# Get the C tools image as crossgrade-c-tools:test. Its published tag is a hash of docker/c_tools,
+# so this downloads it instead of compiling gcc, unless that directory has changed.
+# After changing it, run this with --publish, or CI has to compile gcc and runs out of time.
+cd "$(dirname "$0")/.." || exit 1
+hash=$(find docker/c_tools -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c 1-16)
+published=ghcr.io/mfbutner/crossgrade-c-tools:$hash
+
+if ! docker image inspect "$published" >/dev/null 2>&1 && ! docker pull --quiet "$published"; then
+    echo "$published isn't published, or couldn't be downloaded. Compiling it instead."
+    docker build --platform linux/amd64 --provenance=false -t "$published" docker/c_tools || exit 1
+fi
+docker tag "$published" crossgrade-c-tools:test || exit 1
+if [ "$1" = --publish ]; then
+    docker push "$published"
+fi

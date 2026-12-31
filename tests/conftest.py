@@ -284,9 +284,8 @@ def pl_image() -> str:
 
 @pytest.fixture(scope="session")
 def c_tools() -> str:
-    """This takes 15 to 25 minutes if Docker hasn't kept an earlier build."""
-    subprocess.run(["docker", "build", "-q", "-t", C_TOOLS_IMAGE, "docker/c_tools"],
-                   cwd=REPO, check=True)
+    """This takes 15 to 25 minutes if docker/c_tools has changed since it was published."""
+    subprocess.run(["scripts/get-c-tools"], cwd=REPO, check=True)
     return C_TOOLS_IMAGE
 
 
