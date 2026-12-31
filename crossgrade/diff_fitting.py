@@ -70,7 +70,8 @@ def _listed(items: list[str]) -> str:
 
 def _cut_row(row: DiffRow, size_of: Callable[[DiffRow], int], limit: int) -> DiffRow:
     """Cut both lines until the row fits, or almost nothing is left."""
-    expected, actual = row.expected and _LongLine(row.expected), row.actual and _LongLine(row.actual)
+    expected = row.expected and _LongLine(row.expected)
+    actual = row.actual and _LongLine(row.actual)
     length = max(line.length for line in (expected, actual) if line)
     cut, size = row, size_of(row)
     while size > limit and length > 8:

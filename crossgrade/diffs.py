@@ -140,7 +140,7 @@ def compute_diff(comparison: Comparison, *, seconds: float, max_size: int) -> Di
     whole_time = _Deadline(seconds)
     left = _Output(comparison.expected, comparison.words_before)
     right = _Output(comparison.actual, comparison.words_before)
-    # Making the rows can't stop early. It takes no longer than this did, so leave that much time.
+    # Making the rows can't stop early. It takes about as long as this did, so leave that much time.
     deadline = _Deadline(2 * whole_time.seconds_left - seconds)
     matched = _pair_words(left, right, deadline)
     complete = matched.complete
@@ -160,7 +160,8 @@ def compute_diff(comparison: Comparison, *, seconds: float, max_size: int) -> Di
     _drop_lines_without_partners(left, right, pairs)
     return fit_diff(
         Diff(
-            rows=tuple(_until_full(_rows(left, right, dict(pairs), matched.lines, max_size), max_size)),
+            rows=tuple(_until_full(
+                _rows(left, right, dict(pairs), matched.lines, max_size), max_size)),
             approximate=not complete,
             expected_lines=left.excerpt.line_count, actual_lines=right.excerpt.line_count,
         ),
@@ -213,8 +214,11 @@ def _pair_words(
             pairs += zip(left_lines[at[0]], right_lines[at[1]], strict=True)
 
     # A word can also move past one of those lines. Then more words match without them.
-    left_words, right_words = range(left_start, left_stop - end), range(right_start, right_stop - end)
-    if complete and line_pairs and _has_same_word_unpaired(left, right, left_words, right_words, pairs):
+    left_words = range(left_start, left_stop - end)
+    right_words = range(right_start, right_stop - end)
+    if complete and line_pairs and _has_same_word_unpaired(
+        left, right, left_words, right_words, pairs,
+    ):
         found, others, complete = _match_words(
             left, right, left_words, right_words, deadline.halfway())
         if len(found) > len(pairs):
