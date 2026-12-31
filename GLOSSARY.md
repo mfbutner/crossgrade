@@ -121,11 +121,20 @@ _Avoid_: Section, category
 One execution of a student program, as shown to a person: what it was given, what it produced and how it ended.
 _Avoid_: Run (unqualified)
 
+**Matching output**:
+Output with the same words as the expected output, in the same order. A word is a run of characters with no whitespace in it, so spacing and line breaks don't matter.
+
+**Diff**:
+A line-by-line comparison of the output a test expected and what the student program printed to stdout.
+
 ### Grading
 
 **Score**:
 The fraction, from 0.0 to 1.0, of what a test is worth that was earned.
 _Avoid_: Points, percentage
+
+**Partial credit**:
+A score of more than 0.0 and less than 1.0. A test that earns it is shown as failed, because the student still has something to fix.
 
 **Total score**:
 The fraction, from 0.0 to 1.0, of what the whole submission is worth that was earned.
