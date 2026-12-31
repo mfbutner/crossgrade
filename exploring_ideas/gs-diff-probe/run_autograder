@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Writes fixed results to show what Gradescope displays. It never grades the submission.
+# Submit a file named text.txt to set the top-level output_format to "text".
+set -euo pipefail
+ROOT="${AUTOGRADER_ROOT:-/autograder}"  # Only a local check sets this.
+mkdir -p "$ROOT/results"
+python3 "$ROOT/source/make_results.py" "$ROOT/submission" > "$ROOT/results/results.json"
