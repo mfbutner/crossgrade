@@ -4,6 +4,7 @@ on:
   pull_request:
 permissions:
   contents: read
+  packages: read
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -11,4 +12,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: astral-sh/setup-uv@v10.4.2
+      # The C tools image is private. Without access to it, the next step would compile gcc.
+      - run: echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+        env:
+          TOKEN: ${{ github.token }}
+      - run: scripts/get-c-tools
+        timeout-minutes: 5
       - run: scripts/check
