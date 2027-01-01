@@ -6,13 +6,13 @@ import weakref
 from collections.abc import Iterable
 from dataclasses import replace
 
-from crossgrade.comparison import first_difference
+from crossgrade.comparison import end_of_match, first_difference
 from crossgrade.errors import CrossgradeError, StudentProgramError
 from crossgrade.excerpt import shorten_for_diff
 from crossgrade.isolation import Execution, Isolation, Request
 from crossgrade.log import InstructorLog
 from crossgrade.messages import describe_programs, shorten
-from crossgrade.result import Mismatch, ProgramResult, ProgramRun
+from crossgrade.result import ExpectedOutput, ProgramResult, ProgramRun
 
 MAX_OUTPUT = 10_000_000
 _MAX_SHOWN = 10_000
@@ -40,9 +40,9 @@ class ProgramRunner:
         # Which student program each result came from, by the result's `id`. A result can be
         # large, so this doesn't keep it once the test is done with it.
         self._runs: dict[int, tuple[weakref.ref[ProgramResult], ProgramRun]] = {}
-        # The running test's first mismatch for each student program, by the run's `id`. Two
+        # What the running test expected of each student program, by the run's `id`. Two
         # runs can be equal, so only their identity tells them apart.
-        self._mismatches: dict[int, tuple[ProgramRun, Mismatch]] = {}
+        self._expected: dict[int, tuple[ProgramRun, ExpectedOutput]] = {}
         # Characters kept for diffs, including the running test's.
         self._held = 0
 
@@ -77,7 +77,7 @@ class ProgramRunner:
         while self._finished:
             self._mark_end_of(self._finished.pop())
         self._current = []
-        self._mismatches = {}
+        self._expected = {}
         self._in_test = True
 
     def finish_test(
@@ -85,26 +85,27 @@ class ProgramRunner:
     ) -> tuple[tuple[ProgramRun, ...], tuple[ProgramRun, ...]]:
         """The student programs that explain the test that just ran: its class's and its own.
 
-        They have what didn't match, unless the test passed.
+        They have the output it expected, if it asked to show that. A passed test has to have
+        asked for it even then.
         """
         self._in_test = False
         if passed:
-            self._held -= sum(mismatch.comparison.size for _, mismatch in self._mismatches.values()
-                              if mismatch.comparison is not None)
-            self._mismatches = {}
+            for key, (_, expected) in [*self._expected.items()]:
+                if not expected.even_if_test_passes:
+                    self._forget_expected(key)
         return self._programs_of_test()
 
     def _programs_of_test(self) -> tuple[tuple[ProgramRun, ...], tuple[ProgramRun, ...]]:
-        waiting = dict(self._mismatches)
+        waiting = dict(self._expected)
 
         def explained(run: ProgramRun) -> ProgramRun:
-            _, mismatch = waiting.pop(id(run), (run, None))
-            return replace(run, mismatch=mismatch) if mismatch is not None else run
+            _, expected = waiting.pop(id(run), (run, None))
+            return replace(run, expected=expected) if expected is not None else run
 
         of_class = tuple(map(explained, self._class_programs))
         own = tuple(map(explained, self._current))
         # Those left came from another test or class, or from compiling.
-        others = (replace(run, mismatch=mismatch) for run, mismatch in waiting.values())
+        others = (replace(run, expected=expected) for run, expected in waiting.values())
         return of_class, (*others, *own)
 
     def leading_to_problem(self) -> tuple[ProgramRun, ...]:
@@ -143,27 +144,38 @@ class ProgramRunner:
             raise StudentProgramError(message, result=result, run=run)
         return result
 
-    def matches(
+    def matches(self, result: ProgramResult, expected: str) -> bool:
+        """Whether stdout has the expected words."""
+        self._run_of(result)
+        _check_text(expected)
+        return first_difference(expected, result.stdout) is None
+
+    def add_diff(
         self, result: ProgramResult, expected: str, *, hide_expected: bool,
-    ) -> bool:
-        """Whether stdout has the expected words. If not, note it for the running test."""
+        even_if_test_passes: bool,
+    ) -> None:
+        """Show what the running test expected. This replaces what it said before for this run."""
         run = self._run_of(result)
         _check_text(expected)
+        if not self._in_test:
+            raise CrossgradeError("A diff can be added only while a test is running.")
+        self._forget_expected(id(run))
         stdout = result.stdout
-        difference = first_difference(expected, stdout)
-        if difference is None:
-            return True
-        if self._in_test and id(run) not in self._mismatches:
-            comparison = shorten_for_diff(expected, stdout, difference)
-            if self._held + comparison.size > MAX_HELD:
-                comparison = None
-            else:
-                self._held += comparison.size
-            self._mismatches[id(run)] = (run, Mismatch(
-                expected=_shorten(expected), hide_expected=bool(hide_expected),
-                comparison=comparison,
-            ))
-        return False
+        difference = first_difference(expected, stdout) or end_of_match(expected, stdout)
+        comparison = shorten_for_diff(expected, stdout, difference)
+        if self._held + comparison.size > MAX_HELD:
+            comparison = None
+        else:
+            self._held += comparison.size
+        self._expected[id(run)] = (run, ExpectedOutput(
+            text=_shorten(expected), hide=bool(hide_expected),
+            even_if_test_passes=bool(even_if_test_passes), comparison=comparison,
+        ))
+
+    def _forget_expected(self, key: int) -> None:
+        _, expected = self._expected.pop(key, (None, None))
+        if expected is not None and expected.comparison is not None:
+            self._held -= expected.comparison.size
 
     def _remember(self, result: ProgramResult, run: ProgramRun) -> None:
         key = id(result)
@@ -172,13 +184,13 @@ class ProgramRunner:
     def _run_of(self, result: object) -> ProgramRun:
         if not isinstance(result, ProgramResult):
             raise CrossgradeError(
-                "Compare the result of running a student program, not its stdout or "
+                "Pass the result of running a student program, not its stdout or "
                 f"anything else. This was given {type(result).__name__}."
             )
         found = self._runs.get(id(result))
         if found is None:
             raise CrossgradeError(
-                "Only a result that Crossgrade returned during this run can be compared, "
+                "Only a result that Crossgrade returned during this run can be used here, "
                 "not a copy or one made by hand."
             )
         return found[1]

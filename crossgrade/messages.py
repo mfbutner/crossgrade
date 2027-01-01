@@ -10,7 +10,6 @@ from crossgrade.result import (
     Fault,
     Gap,
     ProgramRun,
-    Status,
     TestCaseResult,
     UngradableReason,
 )
@@ -87,6 +86,7 @@ class Block:
 
 def result_blocks(test: TestCaseResult, *, for_instructor: bool = False) -> list[Block]:
     """What to show for a test, including how its student programs ran if it failed.
+    A passed test shows only those it added a diff for even if it passes.
 
     The instructor's copy hides nothing, and has the whole traceback instead of the message.
     """
@@ -98,16 +98,15 @@ def result_blocks(test: TestCaseResult, *, for_instructor: bool = False) -> list
         message = result_message(test)
         already_shown = failure.message if failure is not None else ""
     blocks = [Block(parts=(message,))] if message else []
-    if test.status is Status.FAILED:
-        blocks += [
-            Block(
-                parts=tuple(_describe(run, already_shown, for_instructor)),
-                diff=run.mismatch.diff
-                if run.mismatch is not None and (for_instructor or not run.hides_expected)
-                else None,
-            )
-            for run in test.programs
-        ]
+    blocks += [
+        Block(
+            parts=tuple(_describe(run, already_shown, for_instructor)),
+            diff=run.expected.diff
+            if run.expected is not None and (for_instructor or not run.hides_expected)
+            else None,
+        )
+        for run in test.programs if test.shows(run)
+    ]
     return blocks
 
 
@@ -141,7 +140,7 @@ def _describe(run: ProgramRun, already_shown: str, for_instructor: bool) -> list
     lines = [f"--- {title} ---"]
     if run.hide_details and not for_instructor:
         lines += [f"How it ended: {run.ending}", "Your instructor has hidden the details."]
-        if run.mismatch is not None:
+        if run.expected is not None:
             lines.append(_EXPECTED_IS_HIDDEN)
         return lines
     lines.append(f"Command: {run.command}")
@@ -159,8 +158,8 @@ def _describe(run: ProgramRun, already_shown: str, for_instructor: bool) -> list
             lines.append(f"{name}: (shown above)")
         else:
             lines.append(f"{name}:\n{text.removesuffix('\n')}")
-    if run.mismatch is not None:
-        expected = run.mismatch.expected
+    if run.expected is not None:
+        expected = run.expected.text
         if run.hides_expected and not for_instructor:
             lines.append(_EXPECTED_IS_HIDDEN)
         elif expected:

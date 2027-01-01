@@ -30,7 +30,7 @@ class TestDiffs(CrossgradeTestCase):
     def test_6_two_comparisons_and_partial_credit(self) -> None:
         for name, expected in (("receipt", RECEIPT), ("table", TABLE)):
             result = self.run_student_program(["python3", "student.py", name])
-            self.does_out_match(result, expected)
+            self.add_diff(result, expected)
         self.cur_test.score = 0.5
         self.cur_test.message = "Neither output is right, but both are close."
 

@@ -221,7 +221,9 @@ def _write_diff(diff: Diff) -> str:
     return (
         _element("p", "margin:0 0 4px;font-family:monospace", "differences:")
         + _paragraph(_APPROXIMATE if diff.approximate else "")
-        + _paragraph(diff.note) + _element("div", _FRAME, "".join(tables))
+        + _paragraph(diff.note)
+        + _paragraph("" if any(row.differs for row in diff.rows) else "No differences")
+        + _element("div", _FRAME, "".join(tables))
     )
 
 

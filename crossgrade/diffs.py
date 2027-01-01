@@ -6,7 +6,7 @@ A student decides what is compared, so all the slow work here stops at a deadlin
 import re
 import time
 from collections.abc import Hashable, Iterable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import groupby
 from typing import cast, override
 
@@ -158,7 +158,7 @@ def compute_diff(comparison: Comparison, *, seconds: float, max_size: int) -> Di
         complete = complete and compared
     pairs = matched.same + matched.different
     _drop_lines_without_partners(left, right, pairs)
-    return fit_diff(
+    diff = fit_diff(
         Diff(
             rows=tuple(_until_full(
                 _rows(left, right, dict(pairs), matched.lines, max_size), max_size)),
@@ -167,6 +167,7 @@ def compute_diff(comparison: Comparison, *, seconds: float, max_size: int) -> Di
         ),
         size_of=lambda row: row.size, limit=max_size,
     )
+    return diff if diff.rows or diff.note else replace(diff, note="Both outputs are empty.")
 
 
 def _pair_words(

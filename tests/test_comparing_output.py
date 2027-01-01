@@ -1,4 +1,4 @@
-"""`assert_output` and `does_out_match`: which output matches, and who sees what was expected."""
+"""`assert_output` and `add_diff`: which output matches, and who sees what was expected."""
 
 import json
 import re
@@ -59,7 +59,6 @@ def test_output_matches_if_its_words_do(grade_anywhere: Grade) -> None:
     @weight({1 / len(CASES)})
     def test_{number}(self):
         self.{RUN.format(printed)}
-        self.cur_test.message = str(self.does_out_match(self.result, {expected!r}))
         self.assert_output(self.result, {expected!r})
 """
     outcome = grade_anywhere(suite, student=ECHO)
@@ -67,7 +66,6 @@ def test_output_matches_if_its_words_do(grade_anywhere: Grade) -> None:
         test = outcome.test(f"test_{number}")
         case = (printed, expected)
         assert test["status"] == ("passed" if matches else "failed"), case
-        assert str(matches) in test["output"], case
         assert (MESSAGE in test["output"]) is not matches, case
 
 
@@ -89,10 +87,11 @@ def test_the_largest_output_is_compared_whole_in_little_memory(grade_anywhere: G
         "    result = self.run_student_program(['python3', 'student.py', words], timeout=60)",
         "    right = eval(words)",
         "    wrong = right[:-1] + '!'",
-        "    assert self.does_out_match(result, right), words",
-        "    assert not self.does_out_match(result, wrong), 'the end was ignored'",
+        "    self.assert_output(result, right)",
+        "    with self.assertRaisesRegex(AssertionError, \"doesn't match\"):",
+        "        self.assert_output(result, wrong)",
         "    tracemalloc.start()",
-        "    self.does_out_match(result, right)",
+        "    self.assert_output(result, right)",
         "    peak = tracemalloc.get_traced_memory()[1]",
         "    tracemalloc.stop()",
         "    assert peak < 5 * len(right), peak",
@@ -101,7 +100,7 @@ def test_the_largest_output_is_compared_whole_in_little_memory(grade_anywhere: G
     outcome.assert_graded(100)
 
 
-@pytest.mark.parametrize("compare_with", ["assert_output", "does_out_match"])
+@pytest.mark.parametrize("method", ["assert_output", "add_diff"])
 @pytest.mark.parametrize(("result", "expected", "says"), [
     ("result.stdout", "'x'", "not its stdout"),
     ("None", "'x'", "None"),
@@ -111,14 +110,14 @@ def test_the_largest_output_is_compared_whole_in_little_memory(grade_anywhere: G
     ("result", "None", "expected output must be text"),
 ])
 def test_a_mistake_in_a_comparison_is_the_instructors(
-    grade_prairielearn_locally: GradePrairieLearn, compare_with: str, result: str, expected: str, says: str,
+    grade_prairielearn_locally: GradePrairieLearn, method: str, result: str, expected: str, says: str,
 ) -> None:
     outcome = grade_prairielearn_locally(f"""
 import copy, dataclasses
 class TestMistake(CrossgradeTestCase):
     def test_a(self):
         result = self.run_student_program("echo x")
-        self.{compare_with}({result}, {expected})
+        self.{method}({result}, {expected})
 """)
     outcome.assert_instructor_fault(says)
 
@@ -154,12 +153,12 @@ class TestShown(CrossgradeTestCase):
     def test_failed(self): self.assert_output(self.result, "good\\n")
     @weight(0.25)
     def test_partial(self):
-        self.does_out_match(self.result, "good\\n")
+        self.add_diff(self.result, "good\\n")
         self.cur_test.score = 0.5
     @weight(0.25)
     def test_passed(self):
-        self.assertTrue(self.does_out_match(self.result, "good")
-                        or self.does_out_match(self.result, "bad"))
+        self.add_diff(self.result, "good")
+        self.assert_output(self.result, "bad")
     @weight(0.25)
     def test_failed_for_another_reason(self): self.fail("no")
 """, student=ECHO)
@@ -173,16 +172,16 @@ class TestShown(CrossgradeTestCase):
     assert "good" not in json.dumps(outcome.test("test_failed_for_another_reason"))
 
 
-def test_each_run_shows_only_its_first_mismatch(grade_anywhere: Grade) -> None:
+def test_each_run_shows_only_the_last_diff_added_for_it(grade_anywhere: Grade) -> None:
     """The first two runs are identical, so only their order tells them apart."""
     outcome = compare(
         grade_anywhere, "x", "same = self.run_student_program('python3 student.py', stdin='x')",
         "self.run_student_program('echo unchecked')",
-        "self.does_out_match(same, 'B1')", "self.does_out_match(result, 'x')",
-        "self.does_out_match(result, 'A1')", "self.does_out_match(same, 'B2')",
-        "self.does_out_match(result, 'A2')", "self.fail('no')",
+        "self.add_diff(same, 'B1')", "self.add_diff(result, 'A1')",
+        "self.add_diff(same, 'B2')", "self.assert_output(result, 'x')",
+        "self.assert_output(result, 'A2')",
     )
-    assert expected_shown(outcome.test("test_a")) == ["A1", "B1"]
+    assert expected_shown(outcome.test("test_a")) == ["A2", "B2"]
 
 
 SHARED = """
@@ -200,7 +199,7 @@ def shared(options: str = "", others: str = "") -> str:
     return SHARED.replace("OPTIONS", options).replace("OTHERS", others)
 
 
-def test_a_mismatch_for_a_run_from_setupclass_is_on_the_test_that_compared_it(
+def test_a_diff_for_a_run_from_setupclass_is_on_the_test_that_added_it(
     grade_anywhere: Grade,
 ) -> None:
     outcome = grade_anywhere(shared(), student=ECHO)
@@ -209,7 +208,7 @@ def test_a_mismatch_for_a_run_from_setupclass_is_on_the_test_that_compared_it(
     assert "WANTED" not in json.dumps(outcome.test("test_c"))
 
 
-def test_prairielearn_shows_that_mismatch_apart_from_the_group(
+def test_prairielearn_shows_that_diff_apart_from_the_group(
     grade_prairielearn: GradePrairieLearn,
 ) -> None:
     (group,) = grade_prairielearn(shared(), student=ECHO).written["tests"]
@@ -226,7 +225,7 @@ def test_prairielearn_shows_that_mismatch_apart_from_the_group(
     assert "program_runs" not in third
 
 
-def test_a_run_from_another_test_is_shown_with_the_mismatch(grade_anywhere: Grade) -> None:
+def test_a_run_from_another_test_is_shown_with_the_diff(grade_anywhere: Grade) -> None:
     outcome = grade_anywhere(f"""
 class TestEarlier(CrossgradeTestCase):
     def test_a(self): type(self).{RUN.format("PRINTED")}
@@ -285,7 +284,7 @@ class TestSecret(CrossgradeTestCase):
     @weight(0.25)
     def test_partial(self):
         result = self.run_student_program("python3 student.py", stdin="PRINTED"DETAILS)
-        self.does_out_match(result, "SECRET" "_PARTIAL"EXPECTED)
+        self.add_diff(result, "SECRET" "_PARTIAL"EXPECTED)
         self.cur_test.score = 0.4
 """
 HIDING = [
@@ -336,15 +335,15 @@ def test_prairielearn_shows_hidden_expected_output_only_on_the_manual_grading_pa
         assert f"SECRET_{name}" in outcome.stdout
 
 
-def test_a_passed_test_with_a_hidden_mismatch_adds_no_hidden_entry(grade: Grade) -> None:
+def test_a_passed_test_with_a_hidden_diff_adds_no_hidden_entry(grade: Grade) -> None:
     outcome = compare(
-        grade, "x", "self.does_out_match(result, 'SECRET', hide_expected=True)",
+        grade, "x", "self.add_diff(result, 'SECRET', hide_expected=True)",
         "self.cur_test.score = 1")
     outcome.assert_graded(100)
     assert len(outcome.tests) == 1
 
 
-def test_a_hidden_mismatch_stays_hidden_when_a_later_test_stops_the_run(
+def test_a_hidden_diff_stays_hidden_when_a_later_test_stops_the_run(
     grade_prairielearn: GradePrairieLearn,
 ) -> None:
     outcome = grade_prairielearn(
@@ -354,3 +353,112 @@ def test_a_hidden_mismatch_stays_hidden_when_a_later_test_stops_the_run(
     hidden = [run["expected_output"] for run in runs if "expected_output" in run]
     assert len(hidden) == 3
     assert all(each["hidden"] is True for each in hidden)
+
+
+# On a passed test
+
+
+EVEN_IF_PASSED = "add_diff_even_if_test_passes=True"
+
+
+def test_a_diff_can_be_shown_on_a_passed_test(grade_locally: Grade) -> None:
+    """Only the student program it is for is shown, and the log has it too."""
+    outcome = compare(
+        grade_locally, "PRINTED", "self.run_student_program('echo UNRELATED')",
+        "other = self.run_student_program('python3 student.py', stdin='other')",
+        "self.add_diff(other, 'FORGOTTEN')", f"self.add_diff(result, 'WANTED', {EVEN_IF_PASSED})",
+    )
+    outcome.assert_graded(100)
+    test = outcome.test("test_a")
+    assert test["status"] == "passed"
+    assert expected_shown(test) == ["WANTED"]
+    shown = json.dumps(test)
+    assert "PRINTED" in shown
+    assert "UNRELATED" not in shown and "FORGOTTEN" not in shown
+    assert "WANTED" in outcome.stdout
+
+
+def test_a_later_diff_decides_whether_a_passed_test_shows_it(grade_locally: Grade) -> None:
+    outcome = compare(
+        grade_locally, "x", f"self.add_diff(result, 'y', {EVEN_IF_PASSED})",
+        "self.add_diff(result, 'z')")
+    outcome.assert_graded(100)
+    assert expected_shown(outcome.test("test_a")) == []
+
+
+def test_a_passed_test_shows_the_shared_run_its_diff_is_for(
+    grade_prairielearn_locally: GradePrairieLearn,
+) -> None:
+    (group,) = grade_prairielearn_locally(f"""
+class TestShared(CrossgradeTestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.run_student_program("cat", stdin="UNRELATED")
+        cls.result = cls.run_student_program("echo PRINTED")
+    def test_a(self): self.add_diff(self.result, "WANTED", {EVEN_IF_PASSED})
+    def test_b(self): pass
+""", student=ECHO).written["tests"]
+    assert group["status"] == "passed"
+    assert [run["stdout"] for run in group["program_runs"]] == ["PRINTED\n"]
+    first, second = group["tests"]
+    assert expected_shown(first) == ["WANTED"]
+    assert "program_runs" not in second
+
+
+@pytest.mark.parametrize(("details", "expected"), [
+    pytest.param(f", {HIDE_DETAILS}", "", id="hide_details"),
+    pytest.param("", f", {HIDE_EXPECTED}", id="hide_expected"),
+])
+def test_gradescope_hides_the_secret_on_a_passed_test(
+    grade_locally_on_gradescope: Grade, details: str, expected: str,
+) -> None:
+    outcome = grade_locally_on_gradescope(f"""
+class TestSecret(CrossgradeTestCase):
+    def test_a(self):
+        result = self.run_student_program("echo x"{details})
+        self.add_diff(result, "SECRET", {EVEN_IF_PASSED}{expected})
+""")
+    outcome.assert_graded(100)
+    hidden = outcome.test("test_a (hidden from students)")
+    assert (hidden["visibility"], hidden["status"]) == ("hidden", "passed")
+    assert "SECRET" in hidden["output"]
+    outcome.tests.remove(hidden)
+    assert "hidden the expected output" in outcome.test("test_a")["output"]
+    assert "SECRET" not in json.dumps(outcome.results)
+
+
+@pytest.mark.docker
+@pytest.mark.parametrize(("details", "expected"), [(f", {HIDE_DETAILS}", ""), ("", f", {HIDE_EXPECTED}")])
+def test_prairielearn_hides_the_secret_on_a_passed_test(
+    grade_prairielearn_locally: GradePrairieLearn, results_element: ResultsElement,
+    details: str, expected: str,
+) -> None:
+    outcome = grade_prairielearn_locally(f"""
+class TestSecret(CrossgradeTestCase):
+    def test_a(self):
+        result = self.run_student_program("echo x"{details})
+        self.add_diff(result, "SECRET", {EVEN_IF_PASSED}{expected})
+""")
+    outcome.assert_graded(100)
+    page = results_element.render(outcome.written)
+    assert "Expected output: (hidden)" in text(page)
+    assert "SECRET" not in page
+    assert "SECRET" in results_element.render(outcome.written, manual_grading=True)
+
+
+def test_a_hidden_diff_on_a_passed_test_stays_hidden_when_a_later_test_stops_the_run(
+    grade_locally: Grade,
+) -> None:
+    outcome = grade_locally(f"""
+class TestStopped(CrossgradeTestCase):
+    def test_a(self):
+        self.add_diff(
+            self.run_student_program("echo x"), "SECRET", {HIDE_EXPECTED}, {EVEN_IF_PASSED})
+    def test_b(self): raise UngradableSubmissionError("stop")
+""")
+    visible = json.dumps([test for test in outcome.tests if test.get("visibility") != "hidden"])
+    assert "SECRET" in json.dumps(outcome.results)
+    if "program_runs" in visible:
+        assert expected_shown(outcome.test("test_a")) == [{"value": "SECRET", "hidden": True}]
+    else:
+        assert "SECRET" not in visible + outcome.results["output"]

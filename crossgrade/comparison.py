@@ -22,6 +22,8 @@ class Side:
 
 @dataclass(frozen=True, kw_only=True)
 class Difference:
+    """Where two outputs first differ. If they match, that is after the last word of both."""
+
     words_before: int
     """How many words are the same before the first one that differs."""
     characters_before: int
@@ -52,6 +54,16 @@ def first_difference(one: str, other: str) -> Difference | None:
         words_before += len(left_words)
         one_end, other_end = left.end(), right.end()
     return None
+
+
+def end_of_match(one: str, other: str) -> Difference:
+    """What to use as the first difference of two outputs that match."""
+    return Difference(
+        words_before=sum(len(words[0].split()) for words in _UP_TO_1000_WORDS.finditer(one)),
+        characters_before=0,
+        one=Side(position=len(one.rstrip()), has_word=False),
+        other=Side(position=len(other.rstrip()), has_word=False),
+    )
 
 
 def _side(

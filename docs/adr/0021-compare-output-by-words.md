@@ -13,6 +13,6 @@ A diff follows the same rule. It still marks spaces and tabs with symbols, but h
 ## Consequences
 
 - `1 2 3` matches the same numbers printed on separate lines, but not `123`.
-- An assignment about spacing, such as printing a shape, can't use these comparisons. It can use `assertEqual(result.stdout, expected)`, which shows no diff.
+- An assignment about spacing, such as printing a shape, can't use these comparisons. It can use `assertEqual(result.stdout, expected)`, which shows no diff. Adding one with `add_diff` wouldn't help, because it would say there are no differences.
 - Students see spacing symbols that don't affect their result, so instructors should tell them that only words are compared.
 - Changing the default later would change grades, so stricter matching has to be an option.

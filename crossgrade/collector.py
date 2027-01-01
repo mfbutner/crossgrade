@@ -111,12 +111,12 @@ class Collector(unittest.TestResult):
         if self._status is None:
             # An exception such as KeyboardInterrupt reaches `halt` only after this.
             self._interrupted = (*class_programs, *own_programs)
-        if self._status is not Status.PASSED or self._reason is not None:
-            # The class's were logged when they ran, but without what this test expected.
-            unlogged = [run for run in class_programs if run.mismatch is not None]
-            unlogged += own_programs
-            if unlogged:
-                self._log.write(describe_programs(unlogged, for_instructor=True))
+        passed = self._status is Status.PASSED and self._reason is None
+        # The class's were logged when they ran, but without what this test expected.
+        unlogged = [run for run in class_programs if run.expected is not None]
+        unlogged += [run for run in own_programs if not passed or run.expected is not None]
+        if unlogged:
+            self._log.write(describe_programs(unlogged, for_instructor=True))
         if cur_test.message:  # The results may have it shortened, or not at all.
             self._log.write(f"Message to the student:\n{cur_test.message}")
         # A test that stopped the run didn't finish, so it has no result.

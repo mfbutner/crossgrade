@@ -102,13 +102,13 @@ def test_only_what_made_the_output_wrong_is_highlighted(
 # What is shown
 
 
-def test_each_mismatch_shown_has_its_own_diff(tmp_path: Path) -> None:
+def test_each_run_has_its_own_diff(tmp_path: Path) -> None:
     outcome = compare(
         make_grade("local", tmp_path, "prairielearn"), "x",
         "other = self.run_student_program('python3 student.py', stdin='y')",
         "self.run_student_program('echo unchecked')",
-        "self.does_out_match(result, 'A1')", "self.does_out_match(result, 'A2')",
-        "self.does_out_match(other, 'B1')", "self.cur_test.score = 0.5",
+        "self.add_diff(result, 'A1')",
+        "self.add_diff(other, 'B1')", "self.cur_test.score = 0.5",
     )
     outcome.assert_graded(50)
     assert [marked(diff) for diff in diffs(outcome)] == [["1:[A1] | 1:[x]"], ["1:[B1] | 1:[y]"]]
@@ -116,9 +116,44 @@ def test_each_mismatch_shown_has_its_own_diff(tmp_path: Path) -> None:
 
 def test_a_passed_test_has_no_diff(tmp_path: Path) -> None:
     grade = make_grade("local", tmp_path, "prairielearn")
-    outcome = compare(grade, "x", "self.does_out_match(result, 'y')")
+    outcome = compare(grade, "x", "self.add_diff(result, 'y')")
     outcome.assert_graded(100)
     assert diffs(outcome) == []
+
+
+@pytest.mark.parametrize(("expected", "printed", "rows"), [
+    ("a  b\nc", "a b\nc\n", ["1:a  b | 1:a b", "2:c | 2:c"]),
+    ("a b", "a\nb", ["1:a b | 1:a", "- | 2:b"]),
+    ("", " \n", ["- | 1: "]),
+    ("", "", []),
+])
+def test_output_that_matches_has_a_diff_with_nothing_highlighted(
+    tmp_path: Path, expected: str, printed: str, rows: list[str],
+) -> None:
+    outcome = compare(
+        make_grade("local", tmp_path, "prairielearn"), printed,
+        f"self.add_diff(result, {expected!r}, add_diff_even_if_test_passes=True)")
+    outcome.assert_graded(100)
+    (diff,) = diffs(outcome)
+    assert marked(diff) == rows
+    assert diff.get("note") == (None if rows else "Both outputs are empty.")
+
+
+def test_very_long_output_that_matches_keeps_both_ends(
+    grade_prairielearn_locally: GradePrairieLearn,
+) -> None:
+    outcome = grade_prairielearn_locally("""
+class TestLong(CrossgradeTestCase):
+    def test_a(self):
+        result = self.run_student_program("seq 1000000")
+        self.add_diff(result, result.stdout, add_diff_even_if_test_passes=True)
+""")
+    outcome.assert_graded(100)
+    (diff,) = diffs(outcome)
+    numbers = [row["actual"]["number"] for row in diff["lines"]]
+    assert (numbers[0], numbers[-1], len(numbers)) == (1, 1_000_000, 2_000)
+    assert "[" not in "".join(marked(diff))
+    assert "too long to show all of it" in diff["note"]
 
 
 def test_a_run_from_setupclass_has_a_diff_on_the_test_that_compared_it(
@@ -204,7 +239,7 @@ class TestHard(CrossgradeTestCase):
     def check(self, count):
         for _ in range(count):
             result = self.run_student_program("python3 student.py", stdin=lines())
-            self.does_out_match(result, lines())
+            self.add_diff(result, lines())
         self.cur_test.score = 0.25
 """
 
@@ -459,7 +494,7 @@ class TestMany(CrossgradeTestCase):
     def check(self):
         for number in range(12):
             result = self.run_student_program(["python3", "student.py", str(number)])
-            assert not self.does_out_match(result, "a" * 9_999_000 + "b")
+            self.add_diff(result, "a" * 9_999_000 + "b")
     def test_a_passes(self):
         self.check()
     def test_b(self):
@@ -482,6 +517,39 @@ class TestMany(CrossgradeTestCase):
         assert "doesn't affect your score" in run["diff"]["note"]
 
 
+def test_replacing_a_diff_gives_back_its_room(
+    grade_prairielearn_locally: GradePrairieLearn,
+) -> None:
+    """There is room for 10 as long as this. The last one added is the only one kept."""
+    outcome = grade_prairielearn_locally("""
+class TestReplaced(CrossgradeTestCase):
+    def test_a(self):
+        result = self.run_student_program(["python3", "student.py"])
+        for _ in range(12): self.add_diff(result, "a" * 299_999 + "b")
+        self.cur_test.score = 0.5
+""", student="print('a' * 299_999 + 'c')\n")
+    (diff,) = diffs(outcome)
+    assert diff["lines"]
+
+
+def test_a_failed_tests_diff_comes_before_those_of_passed_tests(
+    grade_prairielearn_locally: GradePrairieLearn,
+) -> None:
+    """The passed test ran first, and its diffs alone could use all the room."""
+    outcome = grade_prairielearn_locally("""
+class TestOrder(CrossgradeTestCase):
+    def test_a(self):
+        for _ in range(3):
+            result = self.run_student_program("python3 student.py", stdin="a a a a\\n" * 2_000)
+            self.add_diff(result, "b b b b\\n" * 2_000, add_diff_even_if_test_passes=True)
+    def test_b(self): self.assert_output(self.run_student_program("echo x"), "y")
+""", student=ECHO)
+    outcome.assert_graded(50)
+    *passed, failed = diffs(outcome)
+    assert marked(failed) == ["1:[y] | 1:[x]"]
+    assert "too long" in passed[-1]["note"]
+
+
 # Size
 
 
@@ -494,7 +562,7 @@ class TestSizes(CrossgradeTestCase):
     def check(self, *sizes):
         for size in sizes:
             result = self.run_student_program("python3 student.py", stdin="a a a a\\n" * size)
-            self.does_out_match(result, "b b b b\\n" * size)
+            self.add_diff(result, "b b b b\\n" * size)
         self.cur_test.score = 0.5
     def test_a(self): self.check(2_000, 2_000)
     def test_b(self): self.check(1)
@@ -523,7 +591,7 @@ class TestRoom(CrossgradeTestCase):
         ):
             result = self.run_student_program(
                 "python3 student.py", stdin="a a a a\\n" * count + printed)
-            self.does_out_match(result, "b b b b\\n" * count + expected)
+            self.add_diff(result, "b b b b\\n" * count + expected)
         self.cur_test.score = 0.5
 """, student=ECHO, course=projections("prairielearn", "diff_seconds=30, total_diff_seconds=60"))
     outcome.assert_graded(50)
@@ -571,7 +639,7 @@ class TestNoise(CrossgradeTestCase):
     def check(self, *sizes):
         for size in sizes:
             result = self.run_student_program(["python3", "student.py", f"{self.id()}{size}", str(size)])
-            self.does_out_match(result, "WANTED")
+            self.add_diff(result, "WANTED")
         self.cur_test.score = 0.5
 """
 

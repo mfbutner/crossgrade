@@ -136,8 +136,8 @@ def _tests_and_groups(
     """Group the tests of each class that ran a student program for all of them."""
     together: dict[object, list[TestResultWithPoints]] = {}
     for number, test in enumerate(tests):
-        # Each test can have found something different wrong with the same output.
-        shared = tuple(replace(run, mismatch=None) for run in test.class_programs)
+        # Each test can expect something different of the same output.
+        shared = tuple(replace(run, expected=None) for run in test.class_programs)
         key = (test.test_class, shared) if shared else number
         together.setdefault(key, []).append(test)
     for members in together.values():
@@ -149,6 +149,9 @@ def _tests_and_groups(
 
 def _group(tests: list[TestResultWithPoints], *, graded: bool) -> PLTest:
     failed = any(test.status is Status.FAILED for test in tests)
+    # Every test has the same ones, but each test shows only some if it passed.
+    shown = [runs[0] for runs in zip(*(test.class_programs for test in tests), strict=True)
+             if any(test.shows(run) for test, run in zip(tests, runs, strict=True))]
     weight = math.fsum(test.weight for test in tests)
     earned = math.fsum(test.weight * test.score for test in tests)
     return PLTest(
@@ -157,10 +160,7 @@ def _group(tests: list[TestResultWithPoints], *, graded: bool) -> PLTest:
         score=earned / weight if graded and weight else None,
         points=_sum(test.points for test in tests),
         max_points=_sum(test.max_points for test in tests),
-        program_runs=(
-            tuple(_program_run(replace(run, mismatch=None), "") for run in tests[0].class_programs)
-            if failed else None
-        ),
+        program_runs=tuple(_program_run(replace(run, expected=None), "") for run in shown) or None,
         tests=tuple(_test(test, graded=graded) for test in tests),
     )
 
@@ -180,9 +180,9 @@ def _test(test: TestResultWithPoints, *, graded: bool) -> PLTest:
         max_points=test.max_points,
         message=shorten(result_message(test), MAX_TEXT) or None,
         program_runs=(
-            (*(_comparison(run) for run in test.class_programs if run.mismatch is not None),
-             *(_program_run(run, already_shown) for run in test.own_programs)) or None
-            if test.status is Status.FAILED else None
+            (*(_comparison(run) for run in test.class_programs if run.expected is not None),
+             *(_program_run(run, already_shown) for run in test.own_programs if test.shows(run)))
+            or None
         ),
     )
 
@@ -217,16 +217,16 @@ def _comparison(run: ProgramRun) -> PLProgramRun:
 
 
 def _expected_output(run: ProgramRun) -> str | Hidden | None:
-    if run.mismatch is None:
+    if run.expected is None:
         return None
-    expected = run.mismatch.expected
+    expected = run.expected.text
     return Hidden(value=expected) if run.hides_expected else expected
 
 
 def _diff(run: ProgramRun) -> PLDiff | None:
-    if run.mismatch is None or run.mismatch.diff is None:
+    if run.expected is None or run.expected.diff is None:
         return None
-    diff = run.mismatch.diff
+    diff = run.expected.diff
     return PLDiff(
         hidden=run.hides_expected or None,
         approximate=diff.approximate or None,

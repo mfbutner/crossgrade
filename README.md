@@ -95,7 +95,7 @@ Some advice:
 
 A failed test shows the message you set, if any, and why it failed. Then it shows each student program the test ran: the command, added variables, stdin, stdout, stderr and how it ended. Student programs its class ran in `setUpClass` come first. Each text past 10,000 characters is shortened, and so is a test's whole output, or the message above the tests, past 20,000. On Gradescope, a test with a diff has [its own limits](#diffs).
 
-`hide_details=True` leaves only how the student program ended. Your test still gets the full result. On PrairieLearn, you see the rest on the manual grading page. On Gradescope, if the test fails, a hidden entry worth 0 points comes right after it, with the details and any traceback. Only you can see it. Gradescope then shows the student "-" as their autograder score until you publish grades, so a message above the tests tells them the score, unless you hid a test yourself. The option doesn't change your own assertion messages, and `assertEqual(result.stdout, expected)` shows both values. Use [`assert_output`](#compare-output) instead, which doesn't.
+`hide_details=True` leaves only how the student program ended. Your test still gets the full result. On PrairieLearn, you see the rest on the manual grading page. On Gradescope, if the test fails, or passes but [still shows a diff](#compare-it-yourself), a hidden entry worth 0 points comes right after it, with the details and any traceback. Only you can see it. Gradescope then shows the student "-" as their autograder score until you publish grades, so a message above the tests tells them the score, unless you hid a test yourself. The option doesn't change your own assertion messages, and `assertEqual(result.stdout, expected)` shows both values. Use [`assert_output`](#compare-output) instead, which doesn't.
 
 ### Known limits
 
@@ -113,7 +113,7 @@ A failed test shows the message you set, if any, and why it failed. Then it show
 ## Compare output
 
 - `self.assert_output(result, expected)` fails the test if the student program's output is wrong.
-- `self.does_out_match(result, expected)` returns true or false and never fails the test, so you can check several inputs and [set a score](#give-partial-credit).
+- `self.add_diff(result, expected)` shows the student how it is wrong, when [you compare it yourself](#compare-it-yourself).
 
 `result` is what `run_student_program` returned, not its `stdout`. It can come from `setUpClass`. A copy, or anything else, stops the run as your mistake.
 
@@ -127,14 +127,35 @@ self.assert_output(result, "42")
 self.assertEqual(result.exit_code, 0)
 ```
 
-If the test ends as failed, even with partial credit, the student sees the expected output under the student program it belongs to. They also see a [diff](#diffs). A passed test never shows either. When one result is compared more than once, only the first comparison that didn't match is shown. So if you accept several answers, compare with the one you prefer first:
+### Compare it yourself
+
+`self.add_diff(result, expected)` only adds the expected output and a [diff](#diffs) to what the student sees. It never fails the test or changes its score, so you can compare however you like and check several inputs for [partial credit](#give-partial-credit). `assert_output` is short for this:
 
 ```python
-self.assertTrue(
-    self.does_out_match(result, "3 1/2") or self.does_out_match(result, "3.5"),
-    "The total is wrong.",
-)
+if result.stdout.split() != expected.split():
+    self.add_diff(result, expected)
+    self.fail("Your program's output doesn't match the expected output.")
 ```
+
+The student sees the diff if the test ends as failed, which includes a score below 1.0. On a passed test they don't, unless you pass `add_diff_even_if_test_passes=True`. Those diffs count toward the [limits](#diffs) too, so adding many long ones can leave less room for a failed test's. Each student program shows one diff for each test, so adding another for the same `result` replaces it.
+
+The diff always ignores spacing. If your test fails output for its spacing alone, the diff highlights nothing.
+
+If the order doesn't matter, sort both sides first. A diff wouldn't help here, because it would mark lines that are only in a different place:
+
+```python
+self.assertEqual(sorted(result.stdout.split()), sorted(expected.split()))
+```
+
+If several answers are right, check them all. No single one is what the student should have printed, so this adds no diff either:
+
+```python
+words = result.stdout.split()
+if not any(words == solution.split() for solution in solutions):
+    self.fail(f"Your answer isn't correct. A valid solution is:\n{solutions[0]}")
+```
+
+### After a timeout
 
 To compare what a student program printed before it ran out of time, catch `StudentProgramError`. Its `result` is `None` if nothing could be started:
 
@@ -148,6 +169,8 @@ except StudentProgramError as error:
     result = error.result
 self.assert_output(result, expected)
 ```
+
+### Hide the answer
 
 To hide the answer, pass `hide_expected=True` to either method. The student still sees their own output, and is told that the expected output is hidden. The diff is hidden too. Running the student program with `hide_details=True` hides all of these. You see what was hidden in the same places as [other hidden details](#what-the-student-sees).
 
@@ -170,7 +193,7 @@ PROJECTIONS = prairielearn_standard(diff_seconds=2, total_diff_seconds=10)
 
 This time counts toward PrairieLearn's `timeout` for the whole job, which is 30 seconds by default. The default limits leave about 20 seconds for your tests and for writing the results. If you raise them, raise [`timeout`](#set-up-prairielearn) too. `gradescope_standard` takes the same two arguments.
 
-Their length is limited too, and you can't change these limits. They never affect whether output matches, which Crossgrade decides from all of it.
+Their length is limited too, and you can't change these limits. They never affect whether output matches, which `assert_output` decides from all of it.
 
 | Limit | What happens past it |
 |---|---|
@@ -210,7 +233,10 @@ class TestDouble(CrossgradeTestCase):
         correct = 0
         for number in numbers:
             result = self.run_student_program("./main", stdin=f"{number}\n", timeout=2)
-            if self.does_out_match(result, str(2 * number)) and result.exit_code == 0:
+            expected = str(2 * number)
+            if result.stdout.split() != [expected]:
+                self.add_diff(result, expected)
+            elif result.exit_code == 0:
                 correct += 1
             self.cur_test.score = correct / len(numbers)
             self.cur_test.message = f"{correct} of {len(numbers)} numbers were doubled correctly."

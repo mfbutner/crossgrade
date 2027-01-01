@@ -160,15 +160,17 @@ class Comparison:
 
 
 @dataclass(frozen=True, kw_only=True)
-class Mismatch:
-    """A comparison that a student program's stdout failed.
+class ExpectedOutput:
+    """What a test said that a student program should have printed to stdout.
 
     Check the run's `hides_expected` before showing a student any of it.
     """
 
-    expected: str
-    """The expected output, shortened for display like the run's `stdout`."""
-    hide_expected: bool
+    text: str
+    """Shortened for display like the run's `stdout`."""
+    hide: bool
+    even_if_test_passes: bool
+    """Whether to show it on a passed test too."""
     comparison: Comparison | None
     """`None` if there was no room to keep it, so there can't be a diff."""
     diff: Diff | None = None
@@ -200,13 +202,13 @@ class ProgramRun:
     when: str | None = None
     """When it ran, such as "before the tests", or `None` if a test ran it."""
     instructor_note: str = ""
-    mismatch: Mismatch | None = None
-    """The first comparison of its stdout that failed in the test this is listed under."""
+    expected: ExpectedOutput | None = None
+    """What the test this is listed under expected, if it asked to show that."""
 
     @property
     def hides_expected(self) -> bool:
-        """Whether the student may not see `mismatch`."""
-        return self.hide_details or (self.mismatch is not None and self.mismatch.hide_expected)
+        """Whether the student may not see `expected`."""
+        return self.hide_details or (self.expected is not None and self.expected.hide)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -240,12 +242,17 @@ class TestCaseResult:
     One that `setUpModule` ran counts too, because unittest doesn't tell them apart."""
     own_programs: tuple[ProgramRun, ...] = ()
     """The student programs the test itself ran. In both, compiling is included only when
-    it failed. Any other student program whose output didn't match in this test comes first."""
+    it failed. Any other student program that this test added a diff for comes first."""
 
     @property
     def programs(self) -> tuple[ProgramRun, ...]:
         """Every student program that explains this test's result, in the order they ran."""
         return (*self.class_programs, *self.own_programs)
+
+    def shows(self, run: ProgramRun) -> bool:
+        """Whether to show one of its student programs. A passed test shows only those with a
+        diff to show even then."""
+        return self.status is Status.FAILED or run.expected is not None
 
 
 @dataclass(frozen=True, kw_only=True)

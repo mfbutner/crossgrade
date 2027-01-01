@@ -364,6 +364,11 @@ def grade_locally(request: pytest.FixtureRequest, tmp_path: Path) -> Grade:
     return make_grade("local", tmp_path, request.param)
 
 
+@pytest.fixture
+def grade_locally_on_gradescope(tmp_path: Path) -> Grade:
+    return make_grade("local", tmp_path)
+
+
 class GradePrairieLearn(Protocol):
     def __call__(
         self, suite: str = "", *, student: str | None = None, course: Files = {},

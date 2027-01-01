@@ -114,21 +114,30 @@ class CrossgradeTestCase(unittest.TestCase):
         Only stdout is compared. Spacing and line breaks don't matter, and neither does the
         exit code. `result` is what `run_student_program` returned.
 
-        If the test fails, the student sees `expected`, unless `hide_expected` is true or
-        the student program was run with `hide_details=True`.
+        If the output doesn't match, this also does what `add_diff` does.
         """
-        if not self.does_out_match(result, expected, hide_expected=hide_expected):
+        if not self._programs.matches(result, expected):
+            self.add_diff(result, expected, hide_expected=hide_expected)
             self.fail("Your program's output doesn't match the expected output.")
 
-    def does_out_match(
+    def add_diff(
         self, result: ProgramResult, expected: str, *, hide_expected: bool = False,
-    ) -> bool:
-        """The same comparison as `assert_output`, for a test that sets its own score.
+        add_diff_even_if_test_passes: bool = False,
+    ) -> None:
+        """Show the student `expected`, and how their program's stdout differs from it.
 
-        If the test ends as failed, the student sees `expected` from the first comparison
-        of each `result` that didn't match. So compare with the preferred answer first.
+        This never compares anything for the test, fails it or changes its score. The student
+        sees the diff only if the test ends as failed, which includes a score below 1.0, or if
+        `add_diff_even_if_test_passes` is true. They see neither `expected` nor the diff if
+        `hide_expected` is true or the student program was run with `hide_details=True`.
+
+        Calling this again for the same `result` replaces its diff. The diff highlights only
+        words that differ, never spacing.
         """
-        return self._programs.matches(result, expected, hide_expected=hide_expected)
+        self._programs.add_diff(
+            result, expected, hide_expected=hide_expected,
+            even_if_test_passes=add_diff_even_if_test_passes,
+        )
 
     @override
     def run(self, result: unittest.TestResult | None = None) -> unittest.TestResult | None:

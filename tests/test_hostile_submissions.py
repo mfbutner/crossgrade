@@ -167,9 +167,9 @@ class TestHuge(CrossgradeTestCase):
         for printed in ("'a ' * 5_000_000", "'a\\n' * 5_000_000", "'a b ' * 2_500_000",
                         "'a' * 10_000_000", "'\\n' * 10_000_000"):
             result = self.run_student_program(["python3", "student.py", printed])
-            self.does_out_match(result, "b a a " * 1_000_000)
+            self.add_diff(result, "b a a " * 1_000_000)
         hidden = self.run_student_program(["python3", "student.py", "'x ' * 5_000_000"])
-        self.does_out_match(hidden, "{SECRET} " * 500_000, hide_expected=True)
+        self.add_diff(hidden, "{SECRET} " * 500_000, hide_expected=True)
         self.cur_test.score = 0.5
     def test_b(self): pass
 """, student=student)

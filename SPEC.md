@@ -11,7 +11,7 @@ something from it.
 | §3 `adapters/`, `targets/` | Gradescope, PrairieLearn | Generic |
 | §3 The output pipeline | `start`, `sum_weighted`, `denominate`, `add_diffs`, `gradescope_ungradable`, `tell_withheld_total`, `add_hidden_details`, `ProjectionSet`, `Emitter`, the emergency writer, PrairieLearn's size limit, Gradescope's HTML and its size limits | Every other transform, two-phase freezing, `platform_input` on the data model |
 | §3 Docker packaging, Local development workflow | The Gradescope and PrairieLearn images, local runs with `CROSSGRADE_GRADESCOPE_ROOT` or `CROSSGRADE_PRAIRIELEARN_ROOT` | A CLI |
-| §4 State model | `@weight` on tests, `student_dir`, `self.cur_test` with only `score` and `message`, partial credit, `assert_output`, `does_out_match`, showing the expected output, diffs with limits on time and length, and on PrairieLearn `self.data` and `server_files_course_dir` | Every other field of `self.cur_test`, course-defined fields, `self.submission`, `field()` and other decorators, sections, penalties, extra credit, display order, `Omit`, sealed models for a course to extend, `CrossgradePolicy`, `self.submission_history` |
+| §4 State model | `@weight` on tests, `student_dir`, `self.cur_test` with only `score` and `message`, partial credit, `assert_output`, `add_diff`, showing the expected output, diffs with limits on time and length, and on PrairieLearn `self.data` and `server_files_course_dir` | Every other field of `self.cur_test`, course-defined fields, `self.submission`, `field()` and other decorators, sections, penalties, extra credit, display order, `Omit`, sealed models for a course to extend, `CrossgradePolicy`, `self.submission_history` |
 | §5 Reliability requirements | Fault attribution, ungradable runs, what the student is told | `diagnostics.py`, `subTest`, skipped tests, expected failures |
 | §6 item 1, the PrairieLearn results element | `flexible-autograder-results`, its examples and an example question, Crossgrade writing its format, including diffs | `hide_details` accepting names |
 | §8 Security & isolation | `run_student_program`, `compile_student_program`, the `student` user, `hide_details`, `hide_expected` | Importing student code safely, limits on memory, processes, disk and network |
@@ -2319,7 +2319,9 @@ Comparing expected output against what a submission produced is the single most 
 grading test does, and the feedback it generates is the largest thing the harness ever writes. It
 gets its own methods rather than being left to authors to assemble.
 
-**A comparison is the request.** There is no separate object to build or field to set:
+**Checking the output and showing a diff are separate.** `add_diff` only records what to show. It never
+compares anything for the test, fails it or changes its score. `assert_output` does the usual thing in
+one line: compare, add the diff, fail.
 
 ```python
 def test_total(self):
@@ -2327,10 +2329,17 @@ def test_total(self):
     self.assert_output(result, "Total: 6")
 ```
 
-`assert_output` fails the test if the output doesn't match. `does_out_match` returns true or false
-instead, for a test that checks several outputs and sets its own score. Both record the comparison.
-If the test ends as failed, the student sees the first mismatch for each program run, with the
-expected output in its own block, because a diff is hard to copy from. A diff never suggests a score.
+A test that checks several outputs, or compares them in its own way, calls `add_diff` itself. If the
+test ends as failed, the student sees the diff, with the expected output in its own block, because a
+diff is hard to copy from. `add_diff_even_if_test_passes=True` shows it on a passed test too. A later
+diff for the same program run replaces the earlier one. A diff never suggests a score.
+
+An earlier version had `does_out_match`, which returned true or false and also recorded a diff when the
+output didn't match. A test that accepted several answers then showed a diff against one the student
+didn't need, so the question and its side effect were split.
+
+Later, courses will need options for how `assert_output` compares and how a diff is made, because not
+every instructor wants both to go by words. They aren't designed yet.
 
 An earlier design had a test assign `DiffRequest(expected=..., actual=...)`. That repeated what the
 assertion already said, and the two could disagree.
@@ -2401,8 +2410,8 @@ hands that object over rather than restating any of it. Hand-assembly would let 
 drift from the one that ran, and that is the one field a student needs to be able to trust when
 reproducing a failure.
 
-**Passing tests carry no diff at all**, and nothing is recorded for one. A passing test's payload is
-its name, its earned and maximum fractions, its status and its `message`, if it has one. This is
+**Passing tests carry no diff unless the test asks for one** with `add_diff_even_if_test_passes=True`.
+Any other passing test's payload is its name, its earned and maximum fractions, its status and its `message`, if it has one. This is
 what makes the §6 item 4 ladder's bottom rung coherent: a failing test that loses its output degrades
 into exactly the shape a passing test already has.
 

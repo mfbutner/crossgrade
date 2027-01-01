@@ -113,7 +113,7 @@ class tell_withheld_total:
 
 
 class add_hidden_details:
-    """After each failed test that hid details from the student, show them to the instructor.
+    """After each test that hid details from the student, show them to the instructor.
 
     Put this last. A later step that made every test visible would show students the
     details, and `gradescope_ungradable` would count the added entries as tests.
@@ -125,7 +125,7 @@ class add_hidden_details:
             tests.append(test)
             if _has_hidden_details(test):
                 tests.append(_hidden_entry(
-                    f"{test.name} (hidden from students)", failure=test.failure,
+                    f"{test.name} (hidden from students)", status=test.status, failure=test.failure,
                     class_programs=test.class_programs, own_programs=test.own_programs,
                 ))
         return replace(model, tests=tuple(tests))
@@ -203,7 +203,8 @@ def _points(value: float | None, name: str) -> float:
 
 
 def _hidden_entry(
-    name: str, *, output: str | None = None, failure: Failure | None = None,
+    name: str, *, output: str | None = None, status: Status = Status.FAILED,
+    failure: Failure | None = None,
     class_programs: tuple[ProgramRun, ...] = (), own_programs: tuple[ProgramRun, ...] = (),
 ) -> GradescopeTestResult:
     """An entry worth nothing that only the instructor sees."""
@@ -212,7 +213,7 @@ def _hidden_entry(
         test_class="",
         weight=0.0,
         score=0.0,
-        status=Status.FAILED,
+        status=status,
         points=0.0,
         max_points=0.0,
         visibility=HIDDEN,
@@ -225,11 +226,11 @@ def _hidden_entry(
 
 
 def _has_hidden_details(test: GradescopeTestResult) -> bool:
-    """Whether the test failed and its student isn't told everything about why.
+    """Whether the student isn't shown everything about a student program the test shows.
 
     Hiding a student program's details hides the expected output too.
     """
-    return test.status is Status.FAILED and any(run.hides_expected for run in test.programs)
+    return any(run.hides_expected for run in test.programs if test.shows(run))
 
 
 def _plain(points: float) -> str:

@@ -4,12 +4,11 @@ import json
 import re
 from collections.abc import Sequence
 from html.parser import HTMLParser
-from pathlib import Path
 from typing import Any, override
 
 import pytest
 
-from conftest import Grade, Outcome, make_grade
+from conftest import Grade, Outcome
 from crossgrade.messages import Block
 from crossgrade.result import Diff, DiffLine, DiffPiece, DiffRow
 from crossgrade.targets.gradescope_html import write_blocks
@@ -88,11 +87,6 @@ def page_of(test: Json) -> Page:
     return Page(test["output"])
 
 
-@pytest.fixture
-def grade_locally_on_gradescope(tmp_path: Path) -> Grade:
-    return make_grade("local", tmp_path)
-
-
 def graded(grade: Grade, printed: str, expected: str, *lines: str) -> Json:
     outcome = compare(grade, printed, *lines, f"self.assert_output(result, {expected!r})")
     outcome.assert_graded(0)
@@ -105,7 +99,7 @@ LONG_STUDENT = "import sys\nsys.stdout.write(eval(sys.argv[1]))\n"
 def long_test(grade: Grade, *pairs: tuple[str, str], more: Sequence[str] = ()) -> Outcome:
     """Compare several outputs, given as code because they can be very long."""
     body = [
-        f"self.does_out_match(self.run_student_program(['python3', 'student.py', {printed!r}]), "
+        f"self.add_diff(self.run_student_program(['python3', 'student.py', {printed!r}]), "
         f"{expected})" for expected, printed in pairs]
     outcome = grade(
         "class TestLong(CrossgradeTestCase):\n    def test_a(self):\n"
@@ -151,12 +145,21 @@ def test_long_unchanged_parts_are_collapsed_in_line_with_the_rest(
     assert sum(float(width.removesuffix("%")) for width in first) == 100
 
 
+def test_a_passed_test_can_show_that_nothing_differs(grade_locally_on_gradescope: Grade) -> None:
+    outcome = compare(grade_locally_on_gradescope, "a\nb",
+                      "self.add_diff(result, 'a b', add_diff_even_if_test_passes=True)")
+    outcome.assert_graded(100)
+    page = page_of(outcome.test("test_a"))
+    assert page.rows[1:] == ["1 | a·b | 1 | a", " |  | 2 | b"]
+    assert "No differences" in page.text
+
+
 def test_every_other_test_is_plain_text(grade_locally_on_gradescope: Grade) -> None:
     outcome = grade_locally_on_gradescope("""
 class TestMixed(CrossgradeTestCase):
     def test_a(self): self.assert_output(self.run_student_program("echo x"), "y")
     def test_b(self): self.fail("<b>no</b>")
-    def test_c(self): self.does_out_match(self.run_student_program("echo x"), "y")
+    def test_c(self): self.add_diff(self.run_student_program("echo x"), "y")
     def test_d(self):
         self.assert_output(self.run_student_program("echo x"), "y", hide_expected=True)
 """)
@@ -204,7 +207,7 @@ def test_markup_is_shown_exactly_everywhere(grade_locally_on_gradescope: Grade) 
         f"self.cur_test.message = 'MESSAGE ' + {ATTACK!r}",
         f"other = self.run_student_program(['python3', 'student.py', {ATTACK!r}], "
         f"env={{'NAME': {ATTACK!r}}})",
-        "self.does_out_match(other, 'x')",
+        "self.add_diff(other, 'x')",
         f"self.assert_output(result, 'EXPECTED ' + {ATTACK!r})",
     )
     test = outcome.test("test_a")
@@ -329,7 +332,7 @@ def test_a_test_with_very_many_comparisons_still_fits(
 class TestMany(CrossgradeTestCase):
     def test_a(self):
         for number in range(150):
-            self.does_out_match(self.run_student_program(f"echo {number}"), f"w{number}\\n" * 20)
+            self.add_diff(self.run_student_program(f"echo {number}"), f"w{number}\\n" * 20)
         self.cur_test.score = 0.5
 """)
     outcome.assert_graded(50)
@@ -350,7 +353,7 @@ def test_40_student_programs_are_shown_with_their_diffs(
 class TestMany(CrossgradeTestCase):
     def test_a(self):
         for number in range({count}):
-            self.does_out_match(self.run_student_program(f"echo {{number}}"), "x")
+            self.add_diff(self.run_student_program(f"echo {{number}}"), "x")
         self.cur_test.score = 0.5
 """)
     outcome.assert_graded(50)
@@ -379,7 +382,7 @@ class TestLong(CrossgradeTestCase):
         for number in range(40):
             result = self.run_student_program(
                 ["python3", "student.py", {long}], stdin={long}, env={{"NAME": {long}}}, cwd=".")
-            self.does_out_match(result, {long} + " x")
+            self.add_diff(result, {long} + " x")
         self.cur_test.score = 0.5
         self.cur_test.message = {long}
 """, student="import sys\nprint(sys.argv[1])\nprint(sys.argv[1], file=sys.stderr)\n")

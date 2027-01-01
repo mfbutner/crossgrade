@@ -66,10 +66,11 @@ class denominate:
 
 
 class add_diffs:
-    """Find where the output differs in every comparison that a failed test shows.
+    """Find where the output differs for every diff that a test shows.
 
     `diff_seconds` limits each diff, and `total_diff_seconds` all of them together. A diff
     that runs out of time highlights too much, and one that can't start has only a note.
+    Failed tests go first, so that a diff on a passed test can't use up what they need.
     """
 
     def __init__(self, *, diff_seconds: float = 2, total_diff_seconds: float = 10) -> None:
@@ -84,27 +85,27 @@ class add_diffs:
 
         def with_diff(run: ProgramRun) -> ProgramRun:
             nonlocal size_left
-            mismatch = run.mismatch
-            if mismatch is None:
+            expected = run.expected
+            if expected is None:
                 return run
             time_left = deadline - time.monotonic()
             seconds = min(self._diff_seconds, time_left)
-            if mismatch.comparison is None or size_left < _SMALLEST_DIFF:
+            if expected.comparison is None or size_left < _SMALLEST_DIFF:
                 diff = Diff(note=NO_ROOM)
             elif time_left < min(self._diff_seconds, _SHORTEST_TIME):
                 diff = Diff(note=_NO_TIME)
             else:
-                diff = compute_diff(mismatch.comparison, seconds=seconds, max_size=size_left)
+                diff = compute_diff(expected.comparison, seconds=seconds, max_size=size_left)
                 size_left -= diff.size
-            return replace(run, mismatch=replace(mismatch, diff=diff))
+            return replace(run, expected=replace(expected, diff=diff))
 
-        return replace(model, tests=tuple(
-            replace(
-                test, class_programs=tuple(map(with_diff, test.class_programs)),
-                own_programs=tuple(map(with_diff, test.own_programs)),
-            ) if test.status is Status.FAILED else test
-            for test in model.tests
-        ))
+        tests = [*model.tests]
+        for i in sorted(range(len(tests)), key=lambda i: tests[i].status is not Status.FAILED):
+            tests[i] = replace(
+                tests[i], class_programs=tuple(map(with_diff, tests[i].class_programs)),
+                own_programs=tuple(map(with_diff, tests[i].own_programs)),
+            )
+        return replace(model, tests=tuple(tests))
 
 
 def _check_positive(name: str, value: object) -> None:
