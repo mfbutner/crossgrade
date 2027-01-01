@@ -30,12 +30,13 @@ _SMALLEST_DIFF = 2_000
 _LINES_AROUND_A_CHANGE = 3
 """How many unchanged lines stay visible. The PrairieLearn element has the same number."""
 
-# The colors are the PrairieLearn element's.
+# The colors are the PrairieLearn element's. Gradescope puts all of this in a `<pre>`, where a
+# long line wraps only if `white-space` says so.
 _TEXT = "margin:0 0 8px;white-space:pre-wrap;overflow-wrap:anywhere"
 _FRAME = "max-height:60vh;overflow:auto;border:1px solid #d7dbe0;background-color:#fff"
 _TABLE = (
     "width:100%;table-layout:fixed;border-collapse:collapse;color:#1b1f24;"
-    "font-family:monospace;font-size:13px;overflow-wrap:anywhere"
+    "font-family:monospace;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere"
 )
 _HEADER = "padding:4px 6px;background-color:#e4e7eb;text-align:"
 _NUMBER = "padding:2px 6px;background-color:#e4e7eb;color:#5b6470;text-align:right"
@@ -195,7 +196,9 @@ def _write_diff(diff: Diff) -> str:
     numbers = [line.number for row in diff.rows for line in (row.expected, row.actual) if line]
     # In percent, so that the columns of every table line up however wide the page is.
     number_width = 4 + len(str(max(numbers)))
-    widths = f";width:{number_width}%", f";width:{50 - number_width}%"
+    # Gradescope's page uses a different `box-sizing` in `<details>` than outside it.
+    widths = (f";box-sizing:border-box;width:{number_width}%",
+              f";box-sizing:border-box;width:{50 - number_width}%")
     header = "".join(
         _element("th", _HEADER + align + width, name) for name, align, width in zip(
             ("#", "Expected output", "#", "Your output"), ("right", "left") * 2, widths * 2,
@@ -265,7 +268,7 @@ def _mark_spaces(text: str, opacity: str) -> str:
 
 
 def _paragraph(text: str) -> str:
-    return _element("p", "margin:0 0 4px", _escape(text)) if text else ""
+    return _element("p", "margin:0 0 4px;white-space:pre-wrap", _escape(text)) if text else ""
 
 
 def _element(tag: str, style: str, content: str) -> str:
