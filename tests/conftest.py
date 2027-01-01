@@ -7,17 +7,20 @@ the images, for what a container can't change.
 """
 
 import base64
+import fcntl
 import json
 import lzma
 import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import uuid
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
+from itertools import count
 from pathlib import Path
-from typing import Any, Literal, Protocol, override
+from typing import IO, Any, Literal, Protocol, override
 
 import pytest
 
@@ -221,6 +224,44 @@ def run_local(
         env=clean | {f"CROSSGRADE_{platform.upper()}_ROOT": str(root)} | env,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60,
     )
+
+
+@pytest.fixture
+def tmp_path(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Path]:
+    """The usual directory, except that container tests take turns with a few fixed paths.
+
+    Docker Desktop on WSL keeps a mount for every path a container was ever given, until WSL
+    restarts. After about 25,000, no container can start. It reuses the mount when a path is
+    used again, even for a new directory.
+    """
+    if request.node.get_closest_marker("docker") is None:
+        yield tmp_path
+        return
+    shared = Path(tempfile.gettempdir()) / f"crossgrade-tests-{os.getuid()}"
+    shared.mkdir(mode=0o700, exist_ok=True)
+    with lock_first_free(shared) as lock:
+        directory = Path(lock.name).with_suffix("")
+        if directory.exists():  # A test run was killed.
+            directory.rename(tmp_path / "left-by-a-killed-run")
+        directory.mkdir(mode=0o700)
+        try:
+            yield directory
+        finally:
+            # Pytest deletes it later. Root can own what is in it, but not the directory itself.
+            directory.rename(tmp_path / "test")
+
+
+def lock_first_free(directory: Path) -> IO[str]:
+    """Lock a file that no other test is using. Closing it unlocks it."""
+    for number in count():
+        lock = (directory / f"{number}.lock").open("w")
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            lock.close()
+        else:
+            return lock
+    raise AssertionError
 
 
 def docker_run(*args: str, timeout: float = 120) -> subprocess.CompletedProcess[str]:
